@@ -81,6 +81,13 @@ debug_hex_byte:
 print_char:
     push ax
     push bx
+    ;РЕД. 22: BX НЕ задавался — teletype (int 10h AH=0Eh) писал в
+    ;страницу BH, унаследованную от мусора вызывающего кода. На
+    ;реальной машине BH часто != 0: все сообщения (S2 TRUNC, Disk
+    ;error, KERNEL not found) уходили в НЕВИДИМУЮ страницу, и любой
+    ;halt выглядел как тихое зависание без единого знака. BX=0007 —
+    ;страница 0, как у debug_char
+    mov bx, 0x0007
     mov ah, 0x0E
     int 0x10
     pop bx
