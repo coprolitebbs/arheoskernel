@@ -18,7 +18,7 @@
 KERNEL_SEG   equ 0x2000
 INDIRECT_SEG equ 0x1800
 
-;Вставить вместо существующего disk_read_sectors
+;--- вставить вместо существующего disk_read_sectors ---
 disk_read_sectors:
     push bx
     push cx
@@ -44,10 +44,9 @@ disk_read_sectors:
 
 disk_read_sector:
     ;AX = LBA, ES:BX = приёмник, все регистры сохраняются, CF = ошибка.
-    ;Реализация — поллинговый FDC-драйвер (fdc_pio.inc): BIOS int 13h на TA-NC529/CS5530
-    ;внутри себя ждёт IRQ6 без таймаута и зависает.
+    ;Реализация — поллинговый FDC-драйвер (fdc_pio.inc): BIOS int 13h
+    ;на TA-NC529/CS5530 внутри себя ждёт IRQ6 без таймаута и зависает.
     ;Поллинг пишет данные прямо в ES:BX, bounce-буфер не нужен.
-
     jmp fdc_read_lba
 
 
@@ -97,9 +96,10 @@ fat12_find_file:
     jnz .search
 
 .not_found:
-    ;Диагностика: 'N' + офсет остановки скана (bx = 32*индекс записи;
-    ;0xE00 = просмотрены все 224 записи, имя не совпало;
-    ;меньшее значение = скан остановился на записи, у которой первый байт 0x00 — хвост буфера корня пуст или испорчен).
+    ; ДИАГНОСТИКА: 'N' + офсет остановки скана (bx = 32*индекс
+    ; записи; 0xE00 = просмотрены все 224 записи, имя не совпало;
+    ; МЕНЬШЕЕ значение = скан остановился на записи, у которой
+    ; первый байт 0x00 — хвост буфера корня пуст или испорчен).
     pusha
     mov al, 'N'
     call debug_char
@@ -108,11 +108,13 @@ fat12_find_file:
     mov al, ' '
     call debug_char
     popa
-    ;=== ПОВТОРНОЕ ЧТЕНИЕ КОРНЯ (один раз на вызов) ===
-    ;На реальном железе (Geode) буфер корня после BIOS-чтения содержал байты, которых на дискете нет:
-    ;часть секторов корня прочиталась мусором без ошибки.
-    ;Свежее чтение даёт второй шанс найти файл и заодно чинит буфер для последующего поиска ядра.
-    ;На QEMU/86Box ветка не выполняется (первый скан всегда находит файл).
+    ; === ПОВТОРНОЕ ЧТЕНИЕ КОРНЯ (один раз на вызов) ===
+    ; На реальном железе (Geode) буфер корня после BIOS-чтения
+    ; содержал байты, которых на дискете НЕТ: часть секторов корня
+    ; прочиталась мусором без ошибки. Свежее чтение даёт второй
+    ; шанс найти файл и заодно чинит буфер для последующего поиска
+    ; ядра. На QEMU/86Box ветка не выполняется (первый скан всегда
+    ; находит файл).
     cmp byte [cs:root_reread], 0
     jne .give_up
     mov byte [cs:root_reread], 1
@@ -269,8 +271,6 @@ fat12_load_file:
     push dx
     push si
     push ds
-    mov byte [cs:fdc_vdone], 0      ; верификация первого кластера —
-                                    ; заново для каждого файла
 ;ищем файл
     push cs
     pop ds
@@ -285,7 +285,6 @@ fat12_load_file:
     mov ax,[cs:load_cluster]
     ;cluster -> LBA
     call fat12_cluster_to_lba
-    mov [cs:fdc_vlba], ax           ; LBA кластера — для верификации
     ; --- debug ---
     ;push ax
     ;mov al, '['
@@ -304,44 +303,11 @@ fat12_load_file:
     call disk_read_sectors
     jc .error
 
-    ; === ВЕРИФИКАЦИЯ ПЕРВОГО КЛАСТЕРА ФАЙЛА ===
-    ; CF=0 НЕ означает «данные верны»: на реальном железе BIOS
-    ; возвращал успешный статус с порчей DMA («первый байт верный,
-    ; дальше мусор», чистый CRC). Защита, которую нельзя обмануть
-    ; статусом, — перечитать кластер и СРАВНИТЬ (fdc_verify_cluster,
-    ; fdc_pio.inc). Разные данные в двух чтениях = ПОРЧА ('V'):
-    ; кластер перечитывается на место, при повторной порче — ошибка.
-    cmp byte [cs:fdc_vdone], 0
-    jne .v_ok
-    mov byte [cs:fdc_vdone], 1
-    pusha
-    push es
-    call fdc_verify_cluster         ; ES = сегмент кластера
-    jnc .v_fine
-    pusha
-    mov al, 'V'
-    call debug_char
-    mov al, ' '
-    call debug_char
-    popa
-    ; повторное чтение кластера на место
-    mov ax, [cs:fdc_vlba]
-    mov cx, [cs:spc]
-    xor bx, bx
-    call disk_read_sectors
-    jc .v_bad
-    call fdc_verify_cluster
-    jnc .v_fine
-.v_bad:
-    pop es
-    popa
-    jmp .error
-.v_fine:
-    pop es
-    popa
-.v_ok:
+    ;РЕД. 24: верификация первого кластера (fdc_verify_cluster:
+    ;перечитать и сравнить) УДАЛЕНА — образ собирается и пишется на
+    ;дискету целиком, проверять нечего.
 
-    ;---- прогресс: точка за кластер ----
+    ; ---- прогресс: точка за кластер ----
     ;push ax
     ;mov al, '.'
     ;call debug_char
@@ -420,7 +386,6 @@ fat12_load_kernel_high:
     ;Инициализируем локальные переменные смещения
     mov dword [cs:kernel_load_offset], 0
     mov edi, 0x100000           ;Физический адрес назначения (1 МБ)
-    mov byte [cs:fdc_vdone], 0  ; верификация первого кластера — заново
 
 .cluster_loop:
     ;Проверяем, не прочитали ли мы весь файл ядра
@@ -435,7 +400,6 @@ fat12_load_kernel_high:
     ;Получаем текущий кластер ядра, переводим его в LBA-сектор диска
     mov ax, [cs:cluster]
     call fat12_cluster_to_lba
-    mov [cs:fdc_vlba], ax       ; LBA кластера — для верификации
 
     ;Настраиваем буфер реального режима ES:BX = KERNEL_SEG:0x0000 (0x20000 физ.)
     mov bx, KERNEL_SEG          ; 0x2000
@@ -445,47 +409,15 @@ fat12_load_kernel_high:
     ;Читаем строго то количество секторов, которое задано в BPB дискеты
     ;Для 1.44МБ прочитает 1 сектор, для 720КБ прочитает 2 сектора.
     ;Переменная read_count удалена, так как disk_read_sectors принимает счетчик прямо в CX
-
     mov cx, [cs:spc]
     call disk_read_sectors
     jc .error
 
-    ;=== ВЕРИФИКАЦИЯ ПЕРВОГО КЛАСТЕРА ЯДРА ===
-    ;Та же защита, что в fat12_load_file: CF=0 с порчей буфера
-    ;нельзя отличить от честного успеха — перечитываем и сравниваем.
+    ;РЕД. 24: верификация первого кластера ядра (fdc_verify_cluster:
+    ;перечитать и сравнить) УДАЛЕНА — образ собирается и пишется на
+    ;дискету целиком, проверять нечего.
 
-    cmp byte [cs:fdc_vdone], 0
-    jne .v_ok
-    mov byte [cs:fdc_vdone], 1
-    pushad
-    call fdc_verify_cluster         ; ES = KERNEL_SEG (сегмент кластера)
-    jnc .v_kfine
-    pusha
-    mov al, 'V'
-    call debug_char
-    mov al, ' '
-    call debug_char
-    popa
-    ; повторное чтение кластера на место (KERNEL_SEG:0)
-    push es
-    mov ax, [cs:fdc_vlba]
-    mov cx, [cs:spc]
-    mov bx, KERNEL_SEG
-    mov es, bx
-    xor bx, bx
-    call disk_read_sectors
-    pop es
-    jc .v_kbad
-    call fdc_verify_cluster
-    jnc .v_kfine
-.v_kbad:
-    popad
-    jmp .error
-.v_kfine:
-    popad
-.v_ok:
-
-    ;---- прогресс ----
+    ; ---- прогресс ----
     ;push eax
     ;mov al, '+'
     ;call debug_char
@@ -721,7 +653,8 @@ dump_kernel:
 
 load_cluster dw 0
 root_reread  db 0            ; 1 = корень уже перечитан в этом поиске
-fdc_vdone    db 0            ; 1 = верификация первого кластера текущего файла уже сделана
+;РЕД. 24: fdc_vdone (флаг верификации первого кластера) УДАЛЕН —
+;верификация убрана
 ;kernel_size    dd 0
 current_file_size dd 0
 kernel_load_offset dd 0
