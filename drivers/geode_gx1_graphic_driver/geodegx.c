@@ -57,9 +57,11 @@
 //    (1024/2048 байта, Data Book табл. 5-2);
 //  - режимы с другим pitch аппаратно не ускоряются (software-слой);
 //  - copy_area (чтение source из FB) гоняет данные через BLT-буферы в scratchpad RAM,
-//    теги/базы которых программирует BIOS (Data Book 5.1.4).
-//    Функция написана по gu1_screen_to_screen_blt, но к слою сознательно не подключена
-//    до проверки scratchpad на целевой машине. Заливка и вектор BLT-буферов не трогают.
+//    базы/теги которых программирует бут-код GX-инструкцией CPU_WRITE (Data Book 5.1.4).
+//    Фактическая раскладка буферов детектируется пробным BLT (Durango
+//    gu1_detect_blt_buffer_base) при нативной инициализации, секции копирования
+//    не шире полезных байтов обоих буферов. Scratchpad отключен (GCR[3:2]=0) -
+//    copy_area отказывает, слой копирует программно. Заливка и вектор BLT-буферы не трогают.
 //
 //Таблица режимов берется из stage2 (vbe.inc -> bootinfo), отдается слою через gr_ops_t.
 //Загружается драйвер как обычный ELF-модуль из /adrv (load_additional_drivers, DESCR_GRAPHICS_DRIVER), как kbdps2.drv.
@@ -133,6 +135,22 @@
 //ROP-коды (Data Book табл. 5-22, кодировка MS/Windows)
 #define GX1_ROP_PATCOPY     0xF0    //Output = Pattern (сплошная заливка)
 #define GX1_ROP_SRCCOPY     0xCC    //Output = Source
+#define GX1_ROP_KEEPDST     0xAA    //Output = Destination (проба BB0 не меняет пикселы)
+
+//BLT-буферы scratchpad: источник FB->FB BLT выбирается в два буфера внутренней
+//SRAM (BB0/BB1, по 816 байт). Их базы и теги программирует бут-код (BIOS/XpressROM,
+//VSA1/SoftVGA) GX-инструкцией CPU_WRITE - этой инструкции у драйвера нет, зато GP
+//всегда знает фактическую базу по тегам, а раскладка (2K или 3K) детектируется пробой
+//(Data Book 5.1.4; Durango rndr_gu1.c: gu1_detect_blt_buffer_base, там же и комментарии
+//о том, что SoftVGA мог вернуть 2K-раскладку на машине с 3K scratchpad).
+//Окно scratchpad маппится на GX_BASE+0x0000 и доступно как обычная память.
+//Канонические раскладки - смещения в байтах от GX_BASE (Durango BB0_BASE_2K и др.):
+#define GX1_BB0_BASE_2K     0x800   //2K scratchpad: BB0, 816 байт
+#define GX1_BB1_BASE_2K     0xB30   //               BB1
+#define GX1_BB0_BASE_3K     0x400   //3K/4K scratchpad: BB0 (XpressROM для 4K ставит 3K)
+#define GX1_BB1_BASE_3K     0x930   //                  BB1
+//бит GP_BLT_MODE RD=010: destination из FB, строка сохраняется в BB0 (проба баз)
+#define BM_READ_DST_FB0     0x0010
 
 //Display Controller (Data Book табл. 5-27/5-28; Durango gfx_regs.h)
 #define GX1_DC_UNLOCK       0x00
@@ -273,6 +291,15 @@ static int                native_ok = 0;    //нативная смена реж
 static volatile uint32_t *gx_base;
 // размер scratchpad (BLT-буферов GP) в КБ из GCR[3:2]; 0 = BLT FB->FB недоступен
 static uint32_t geode_sp_kb = 0;
+//фактическая раскладка BLT-буферов (geode_detect_blt_buffers):
+//geode_bb0_base - база BB0 в байтах от GX_BASE (диагностика);
+//geode_bb_bytes - полезные байты источника на секцию через ОБА буфера:
+//(BB1-BB0-16)*2, где 16 - запас на выравнивание выборок движка (Durango
+//gfx_set_bpp: GFXbufferWidthPixels = BB1-BB0-16 на буфер, копирование
+//SRCCOPY destination не читает и использует оба буфера).
+//0 = раскладка не определена, аппаратное копирование запрещено
+static uint32_t geode_bb0_base = 0;
+static uint32_t geode_bb_bytes = 0;
 
 
 
@@ -546,19 +573,67 @@ static int geode_fill_rect(void *priv, int x, int y, int w, int h, uint32_t colo
     return GR_OK;
 }
 
+//Детекция фактической раскладки BLT-буферов scratchpad (Durango
+//gu1_detect_blt_buffer_base). Задать базы самим драйвер не может: для этого нужна
+//GX-инструкция CPU_WRITE, которой у нас нет (и которую Durango сознательно не
+//использует). GP всегда знает фактическую базу по тегам, поэтому раскладка
+//определяется пробой: в каноническое место BB0 3K-раскладки пишется маяк,
+//затем 4x1 BLT с ROP 0xAA (KEEP DST) заставляет движок сохранить строку назначения
+//в BB0; маяк перезаписан - BB0 стоит в 3K-месте. Пикселы FB при пробе не меняются
+//(ROP возвращает destination без изменений, смещение строки 0 не зависит от класса
+//ширины и bpp), BLT BLT-буферы не читает, заливка/линия их не трогают - проба
+//безопасна в любом текущем режиме.
+//Вызов один раз при нативной инициализации. Возврат 0 - раскладка определена
+static int geode_detect_blt_buffers(void)
+{
+    //GCR[3:2] - размер scratchpad: 0/2/3/4 КБ; при нуле BLT-буферов нет вовсе
+    uint8_t gcr = gx1_read_conf(GX1_GCR);
+    static const uint32_t sp_kb[4] = { 0, 2, 3, 4 };
+    geode_sp_kb = sp_kb[(gcr >> 2) & 3];
+    if (geode_sp_kb == 0) return -1;
+
+    uint32_t bb0 = GX1_BB0_BASE_2K;
+    uint32_t bb1 = GX1_BB1_BASE_2K;
+
+    //GCR[3:2] = 3K/4K: XpressROM ставит 3K-раскладку, но VSA1/SoftVGA мог
+    //вернуть 2K для своих перерисовок текста - решает проба
+    if (gcr & 0x08)
+    {
+        geode_wait_gp_idle();
+        gx_mm[GX1_BB0_BASE_3K / 4] = 0xFEEDFACE;
+        //4x1 BLT в (0,0): движок сохранит строку назначения в BB0 по фактической базе
+        gp_write16(GX1_GP_DST_XY, 0);
+        gp_write16(GX1_GP_DST_Y, 0);
+        gp_write16(GX1_GP_WIDTH, 4);
+        gp_write16(GX1_GP_HEIGHT, 1);
+        gp_write16(GX1_GP_RASTER_MODE, GX1_ROP_KEEPDST);
+        gp_write16(GX1_GP_BLT_MODE, BM_READ_DST_FB0);   //запуск
+        geode_wait_gp_idle();
+        if (gx_mm[GX1_BB0_BASE_3K / 4] != 0xFEEDFACE)
+        {
+            bb0 = GX1_BB0_BASE_3K;
+            bb1 = GX1_BB1_BASE_3K;
+        }
+    }
+
+    geode_bb0_base = bb0;
+    geode_bb_bytes = (bb1 - bb0 - 16) * 2;  //2 - по 16 байт выравнивания на буфер
+    return 0;
+}
+
 //Аппаратное копирование прямоугольника внутри видеопамяти.
 //Последовательность - по Durango gu1_screen_to_screen_blt: перекрытие вниз штатно через
 //BM_REVERSE_Y со стартом с нижней строки;
 //перекрытие вправо движок не умеет - секции справа налево;
-//ширина секции ограничена BLT-буферами (2K scratchpad:
-//816 байт на буфер, минус выравнивание - 800px@16bpp / 1600px@8bpp на оба буфера).
-//ВНИМАНИЕ: к слою сознательно не подключена - чтение source требует настроенных BLT-буферов в scratchpad (их базы/теги программирует BIOS,
-//Data Book 5.1.4); включить после проверки на целевой машине
-__attribute__((unused))
+//источник каждой секции выбирается в BLT-буферы BB0/BB1 scratchpad, базы/теги
+//которых программирует бут-код (Data Book 5.1.4): секция не шире полезных байтов
+//обоих буферов (geode_detect_blt_buffers, geode_bb_bytes). Раскладка не определена
+//(scratchpad отключен) - слой откатится на программное копирование
 static int geode_copy_area(void *priv, int sx, int sy, int w, int h, int dx, int dy)
 {
     (void)priv;
     if (!gx_base || !native_ok) return GR_ERR_NODEV;
+    if (geode_bb_bytes == 0) return GR_ERR_UNSUPPORTED;
 
     //Проверка границ
     if (sx < 0 || sy < 0 || dx < 0 || dy < 0 || w <= 0 || h <= 0)
@@ -572,6 +647,10 @@ static int geode_copy_area(void *priv, int sx, int sy, int w, int h, int dx, int
     uint16_t cfg;
     if (!geode_gp_config(&cfg)) return GR_ERR_UNSUPPORTED;
 
+    //секция: полезные байты обоих BLT-буферов в пикселах текущего режима
+    uint32_t bpp_bytes = (geode_cur_mode.bpp > 8) ? 2 : 1;
+    uint32_t sec_px = geode_bb_bytes / bpp_bytes;
+
     uint16_t mode = BM_READ_SRC_FB;    //SRCCOPY не читает destination
     if (dy > sy)
     {
@@ -584,8 +663,6 @@ static int geode_copy_area(void *priv, int sx, int sy, int w, int h, int dx, int
         sx += w;       //отрицательное X: стартуем от правого края,
         dx += w;       //секции идут справа налево
     }
-
-    uint32_t sec_px = (geode_cur_mode.bpp > 8) ? 800 : 1600;
 
     geode_wait_gp_idle();
     gx_base[GX1_GP_BLT_STATUS / 4] = cfg;
@@ -740,6 +817,12 @@ static int geode_init_native(gr_driver_t *drv)
         //vcom_puts("[GEODE] native: GP status reads 0xFFFFFFFF\n");
         return GR_ERR_IO;
     }
+
+    //5b. детекция раскладки BLT-буферов scratchpad: фактические базы нужны
+    //только copy_area (заливка/линия источник не читают, BLT-буферы не трогают).
+    //Провал детекции (scratchpad отключен) не валит нативный путь -
+    //слой скопирует программно
+    geode_detect_blt_buffers();
 
     //6. частота ядра по DIR0/DIR1 (для VCLK_DIV на шагах >266 МГц)
     gx_core_mhz = gx1_core_freq();
@@ -1112,9 +1195,9 @@ static void geode_finish_mode(uint32_t index, vbe_mode_rec_t *rec)
 //а рантайм-указатели (vmm_map_pages_uncached_ptr и остальные) пришиваются только в
 //graphic_layer_register_driver.
 //Первый вызов set_mode происходит уже после регистрации, поэтому инициализация сдвинута сюда;
-//При успехе подключаются аппаратные примитивы (заливка и линия). copy_area сознательно не
-//подключается (чтение source требует BLT-буферов scratchpad, см. комментарий к geode_copy_area);
-//заливка и вектор их не трогают
+//При успехе подключаются аппаратные примитивы: заливка, линия и - при определенной
+//раскладке BLT-буферов scratchpad - copy_area (см. geode_detect_blt_buffers);
+//заливка и вектор BLT-буферы не трогают
 static int geode_native_lazy_init(void)
 {
     if (native_tried) return native_ok;
@@ -1124,6 +1207,9 @@ static int geode_native_lazy_init(void)
         native_ok = 1;
         geode_ops.fill_rect = geode_fill_rect;
         geode_ops.draw_line = geode_draw_line;
+        //чтение source в copy_area идет через BB0/BB1 scratchpad, базы/теги
+        //которых ставит бут-код: подключается только при подтвержденной раскладке
+        if (geode_bb_bytes) geode_ops.copy_area = geode_copy_area;
         //vcom_puts("[GEODE] native GX1 path enabled, GP fill/line on\n");
     }
     else
@@ -1509,6 +1595,9 @@ void driver_main(struct boot_info *boot)
     gx_phys = 0;
     gx_mm = 0;
     gx_base = 0;
+    geode_sp_kb = 0;
+    geode_bb0_base = 0;
+    geode_bb_bytes = 0;
     vbe_hdr = 0;
     vbe_recs = 0;
     vbe_count = 0;
@@ -1666,8 +1755,8 @@ void driver_main(struct boot_info *boot)
     geode_ops.set_mode = vs_set_mode;
     geode_ops.wait_engine_idle = geode_wait_engine_idle;
 
-    //Для теста подключим
-    //geode_ops.copy_area = geode_copy_area;
+    //copy_area подключается в geode_native_lazy_init - при определенной
+    //раскладке BLT-буферов scratchpad (geode_detect_blt_buffers)
 
     //Примитивы рисования вешаются ниже только при успешной нативной инициализации:
     //Без GX_BASE они вернули бы ошибку, а слой не обязан откатываться на software при
@@ -1693,9 +1782,8 @@ void driver_main(struct boot_info *boot)
     //graphic_layer_register_driver.
     //Инициализация выполняется лениво при первой смене режима
     //(geode_native_lazy_init из vs_set_mode), там же подключаются аппаратные примитивы.
-    //copy_area сознательно не подключается (чтение source требует BLT-буферов scratchpad,
-    //см. комментарий к geode_copy_area);
-    //Заливка и вектор их не трогают
+    //copy_area подключается там же при определенной раскладке BLT-буферов scratchpad
+    //(geode_detect_blt_buffers); заливка и вектор их не трогают
 
     geode_ready = 1;
 }
