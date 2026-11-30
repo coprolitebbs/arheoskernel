@@ -14,6 +14,13 @@ nasm -f bin boot_hdd.asm -o bin/boot_hdd.bin
 nasm -f bin f12ld.asm -o bin/f12ld.bin
 nasm -f bin hddld.asm -o bin/hddld.bin
 
+# ---- РЕД. 23: эталон контрольной суммы stage2 в boot-сектор ----
+# stage1 (boot_1440.asm) верифицирует все 32256 байта f12ld.bin перед
+# дальним прыжком; scripts/patch_cksum.py считает сумму и прошивает её
+# в boot_1440.bin рядом с сигнатурой "R23K!". Без этого шага загрузка
+# на машине честно падает в 'c c C XXXX' (отпечаток) — не удалять!
+python3 scripts/patch_cksum.py bin/f12ld.bin bin/boot_1440.bin
+
 #xxd -l 16 bin/f12ld.bin
 
 # ---- Дополнение Stage2 до 8 КБ ----

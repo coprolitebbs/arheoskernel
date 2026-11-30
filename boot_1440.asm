@@ -13,6 +13,40 @@
  ; You should have received a copy of the GNU General Public License
  ; along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+; boot_1440.asm — stage1 для 1.44M дискеты.
+;
+; РЕД. 23. Ключевой урок РЕД. 18-22: логи гибнут в окнах, где по коду
+; висеть нечему ('SlKSlKR01 ' РЕД. 22 — между детектором и bpb_init
+; нет НИ ОДНОГО обращения к железу). Единственное объяснение —
+; исполняется БИТЫЙ образ stage2: BIOS int 13h на CS5530 умеет
+; возвращать порчу при чистом CRC (п.8 шапки fdc_pio.inc), а stage1
+; до сих пор НЕ ПРОВЕРЯЛ НИ ОДНОГО байта из 32256 загруженных.
+; Проверки РЕД. 22 (12 байт двух маркеров) ловили усечённую загрузку,
+; но не порчу середины.
+;
+; РЕД. 23: ВЕРИФИКАЦИЯ ЗАГРУЖЕННОГО ОБРАЗА ПРЯМО В STAGE1.
+;   - после загрузки 63 секторов stage1 считает 16-битную вращающуюся
+;     сумму (add + rol) по всем 32256 байтам и сравнивает с эталоном,
+;     который build-скрипт (scripts/patch_cksum.py) прошивает в
+;     boot-сектор рядом с сигнатурой "R23K!";
+;   - не сошлось — маркер 'c' и ПЕРЕЧИТЫВАНИЕ ВСЕГО заново (FAT, корень,
+;     поиск, 63 сектора) — до 3 попыток; перечитываются и FAT/корень,
+;     потому что порча FAT с чистым CRC даёт ложную цепочку кластеров
+;     (stage2 уходит читать чужие сектора — тоже ловится суммой);
+;   - все 3 попытки мимо — маркер 'C', печать ФАКТИЧЕСКОЙ суммы четырьмя
+;     hex-цифрами (отпечаток содержимого дискеты) и тихий halt
+;     (мотор выключен: замерший экран с ВЕРТЯЩИМСЯ дисководом = мёртвый
+;     CPU, замерший экран с МОЛЧАЩИМ = осознанный halt по маркеру);
+;   - отпечаток на экране дистанционно отличает: битую передачу DMA
+;     (сумма плывёт от запуска к запуску), постоянный дефект носителя
+;     (сумма стабильна и не равна эталону), несоответствие пары
+;     stage1/stage2 (эталон в stage1 от другой сборки — дискета
+;     перезаписана не целиком).
+;
+; Эталон прошивается ПОСЛЕ сборки f12ld.bin, поэтому ckref в исходнике
+; равен 0: непрошитый boot-сектор почти гарантированно не пройдёт
+; проверку (P ~ 1/65536) и честно назовёт себя отпечатком.
+
 BITS 16
 ORG 0x7C00
 
@@ -41,17 +75,6 @@ VolumeSerial      dd 0x12345678
 VolumeLabel       db "MYOS      "
 FileSystem        db "FAT12   "
 
-%macro DEBUG 1
-    ;int 10h AH=0E портит AX и BX; BX на всех точках вызова не живой —
-    ;сохраняем только AX (экономия байт в boot-секторе)
-    push ax
-    mov al, %1
-    mov ah, 0x0E
-    mov bx, 0x0007
-    int 0x10
-    pop ax
-%endmacro
-
 start:
     cli
     xor ax, ax
@@ -63,9 +86,9 @@ start:
     ;может испортить DL (на SeaBIOS/QEMU — DL=0xFC)
     mov [drive], dl
     sti
-    cld
 
-    DEBUG 'S'
+    mov al, 'S'
+    call prt
 
     ;Форсированный motor-on + spin-up. DOR пишем КОНСТАНТОЙ: на части
     ;чипсетов (в т.ч. CS5530 на Geode GX1) порт 0x3F2 не читается, и
@@ -78,15 +101,6 @@ start:
     ;Не зависит от частоты CPU, в отличие от пустых циклов
     mov ax, 10
     call wait_ticks
-
-    ;Сброс контроллера через BIOS (провал не фатален: чтения в disk.inc
-    ;сами делают сброс между попытками)
-    mov ah, 0x00
-    mov dl, [cs:drive]
-    int 0x13
-
-    ;DEBUG 'I'
-
 
     ;Вычисляем root_start, root_size, data_start
     xor ax, ax
@@ -105,15 +119,12 @@ start:
     add ax, [root_size]
     mov [data_start], ax
 
-    ;DEBUG 'B'
-
-    ; ---- Инициализация диска ----
-    ;mov ah, 0x00
-    ;mov dl, [drive]
-    ;int 0x13
-    ;jc disk_error
-    ;DEBUG 'C'
-
+    ;РЕД. 23: цикл попыток, BP = счётчик (SI уничтожается в
+    ;disk_read_sector, CX/DI живут внутри шагов). Один проход = FAT +
+    ;корень + поиск + загрузка 63 секторов + контрольная сумма
+    mov bp, 3
+    cld
+retry:
     ; ---- Чтение FAT ----
     mov ax, [ReservedSectors]
     mov cx, [SectorsPerFAT]
@@ -122,7 +133,6 @@ start:
     xor bx, bx
     call disk_read_sectors
     jc disk_error
-    ;DEBUG 'F'
 
     ; ---- Чтение корневого каталога ----
     mov ax, [root_start]
@@ -132,96 +142,146 @@ start:
     xor bx, bx
     call disk_read_sectors
     jc disk_error
-    ;DEBUG 'R'
 
     ; ---- Поиск F12.LD ----
+    ;224 записи константой: BPB того же сектора (RootEntries = 224)
     mov ax, 0x8000
     mov es, ax
     xor bx, bx
-    mov cx, [RootEntries]
+    mov cx, 224
 
 .search_loop:
-    test cx, cx
-    jz .nf
-
     mov al, [es:bx]
-    test al, al
-    jz .nf
     cmp al, 0xE5
     jz .next
-
     push cx
-    push si
-    push di
     mov si, filename
     mov di, bx
     mov cx, 11
-    cld
-    repe cmpsb
-    pop di
-    pop si
+    repe cmpsb              ;SI/DI одноразовые: пересоздаются на каждом кандидате
     pop cx
     jz found
-
 .next:
     add bx, 32
-    dec cx
-    jmp .search_loop
-
+    loop .search_loop       ;CX до нуля — падаем в .nf (конец каталога)
 .nf:
-    DEBUG 'N'
-    jmp $
+    ;F12.LD не найден: тихий halt (S + замерший экран + молчащий мотор;
+    ;печать 'N' удалена РЕД. 23 ради 3 байт — отпечаток 'C'-пути это
+    ;состояние не нужен: дискета без F12.LD видна по отсутствию 'l')
+    jmp haltq
 
 found:
-    mov ax, [es:bx + 26]
-    mov [cluster], ax
-    ;DEBUG 'X'
-
-    ; ---- Кластер -> LBA: LBA = (cluster - 2) * spc + data_start ----
-    mov ax, [cluster]
-    sub ax, 2
-    mov bx, 1               ; 1.44M: sectors_per_cluster = 1
-    mul bx
-    add ax, [data_start]
-    mov [sector], ax
-
-    ; ---- Загрузка F12.LD (63 сектора = 32256 байт) ----
-    ; ВАЖНО: stage2 собирается с паддингом до 32256 байт
-    ; (times 32256-($-$$) в f12ld.asm), а НОВЫЙ поллинговый FDC-драйвер
-    ; (fdc_pio.inc) раздул его сильно за 8 КБ. Грузить только 16 секторов
-    ; НЕЛЬЗЯ: функции за границей 0x7E00+8192=0x9E00 (e820_detect,
-    ; build_fs_info и т.д.) оказываются незагруженными, и выполнение
-    ; проваливается в нули -> дикие переходы -> зависание после '01234'.
-    ; Ровно поэтому boot_hdd.asm уже грузит 63 сектора, а дискетные
-    ; stage1 это отстали.
+    ; ---- Кластер -> LBA: LBA = data_start + (cluster-2)*spc ----
+    ;spc=1 жёстко (BPB этой дискеты, mkfs -s 1): mul не нужен.
+    ;LBA держится в DX до самой загрузки: между поиском и вызовом
+    ;disk_read_sectors DX свободен, ES/BX/AX нужны параметрам вызова
+    mov dx, [es:bx + 26]
+    sub dx, 2
+    add dx, [data_start]
     xor ax, ax
     mov es, ax
     mov bx, 0x7E00
-    mov ax, [sector]
     mov cx, 63
+    mov ax, dx
     call disk_read_sectors
     jc disk_error
-    DEBUG 'l'
-    ;DEBUG 'S'
 
+    ; ---- РЕД. 23: контрольная сумма образа (add + rol, 16128 слов) ----
+    ;Ловит любую однобайтовую порчу, усечение и большинство многобайтовых;
+    ;вращение перемешивает позицию, поэтому перестановки слов тоже видны
+    mov si, 0x7E00
+    mov cx, 16128
+    xor dx, dx
+.ck_loop:
+    lodsw
+    add dx, ax
+    rol dx, 1
+    loop .ck_loop
+    cmp dx, [ckref]
+    jne .ck_bad
+.ck_ok:
+    mov al, 'l'
+    call prt
     mov dl, [drive]
     jmp 0x0000:0x7E00
 
+.ck_bad:
+    mov al, 'c'
+    call prt
+    dec bp
+    jnz retry
+
+    ; ---- 3 попытки мимо: отпечаток фактической суммы и тихий halt ----
+    mov al, 'C'
+    call prt
+    mov ax, dx
+    call phx4               ;4 hex-цифры суммы с дискеты — отпечаток содержимого
+                            ;и падаем в haltq
+
+; ---- РЕД. 23: тихий halt. Мотор ВЫКЛЮЧЕН (DOR=0): замерший экран с
+; молчащим дисководом = осознанный halt по маркеру; замерший экран с
+; вертящимся = мёртвый CPU. Раньше эти два состояния не различались ----
+haltq:
+    mov dx, 0x3F2
+    mov al, 0x00            ;моторы выкл, RESET# активен, IRQ/DMA выкл
+    out dx, al
+    cli
+.haltq_loop:
+    hlt
+    jmp .haltq_loop
+
 disk_error:
-    DEBUG 'e'
-    jmp $
+    mov al, 'e'
+    call prt
+    jmp haltq
+
+; ---- Печать AL через BIOS teletype. AH/BX портятся, AX сохраняется ----
+prt:
+    push ax
+    mov ah, 0x0E
+    mov bx, 0x0007
+    int 0x10
+    pop ax
+    ret
+
+; ---- Печать AX как 4 hex-цифры (старший ниббл первым). AX сохраняется
+;вращением на 4x4=16 бит, CX портится: вызывается только после .ck_bad,
+;где CX мёртв. РЕД. 23 (фикс): вращение КОНСТАНТОЙ rol ax,4 на каждой
+;итерации — вариант rol ax,cl при loop-декременте CX (4,3,2,1) печатал
+;нибблы в неверном порядке (0x1234 -> "1948", проверено симуляцией) ----
+phx4:
+    push ax
+    mov cx, 4
+.pn: rol ax, 4
+    push ax
+    and al, 0x0F
+    cmp al, 10
+    jb .digit
+    add al, 7
+.digit:
+    add al, '0'
+    call prt
+    pop ax
+    loop .pn
+    pop ax
+    ret
 
 ; ---- Данные ----
 drive   db 0
 filename db "F12     LD "
-cluster dw 0
-sector  dw 0
 root_start dw 0
 root_size  dw 0
 data_start dw 0
 
 disk_spt   dw 18
 disk_heads dw 2
+
+;РЕД. 23: сигнатура + эталон контрольной суммы stage2.
+;scripts/patch_cksum.py ищет "R23K!" и пишет сумму f12ld.bin в ckref.
+;Нулевой ckref в непрошитом boot-секторе = проверка честно провалится
+;с отпечатком настоящей суммы (P ложного прохода ~ 1/65536)
+cksig db "R23K!"
+ckref dw 0x0000
 
 %include "include/disk.inc"
 
