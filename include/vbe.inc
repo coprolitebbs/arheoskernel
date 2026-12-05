@@ -73,8 +73,8 @@ vbe_init:
     mov word [enum_cnt], 0
 
     ;Отладка: старт
-    mov al, 'v'
-    call debug_char
+    ;mov al, 'v'
+    ;call debug_char
 
     ;Получение информации о контроллере
     mov ax, cs
@@ -89,8 +89,8 @@ vbe_init:
     cmp ax, 0x004F
     jne .vbe_fail
 
-    mov al, 'O'                 ;OK Controller
-    call debug_char
+    ;mov al, 'O'                 ;OK Controller
+    ;call debug_char
 
     ;Отсутствие списка режимов (битый BIOS) — сразу в fallback-перебор,
     ;иначе vbe_enum_modes пойдёт lodsw-ом с указателем 0:0 по IVT
@@ -124,8 +124,8 @@ vbe_init:
     int 0x10
     cmp ax, 0x004F
     jne .vbe_fail
-    mov al, 'N'                 ;No LFB
-    call debug_char
+    ;mov al, 'N'                 ;No LFB
+    ;call debug_char
     mov dword [graphics_flags], 0
     mov word [best_index], 0xFFFF
     jmp .fill_vars
@@ -237,8 +237,8 @@ vbe_init:
     cmp ax, 0x004F
     jne .vbe_fail
 
-    mov al, 'N'                 ;No LFB
-    call debug_char
+    ;mov al, 'N'                 ;No LFB
+    ;call debug_char
     mov dword [graphics_flags], 0
     jmp .fill_vars
 

@@ -22,14 +22,15 @@
 ;переписать без нестандартных глифов (стрелки и псевдографика
 ;неудобно переносить в текст)
 debug_char:
-    push ax
-    push bx
-    push cx          ; ← добавить
-    push dx          ; ← добавить
-    push si          ; ← добавить
-    push di          ; ← добавить
-    push es          ; ← добавить
-    push ds          ; ← добавить
+    ;push ax
+    ;push bx
+    ;push cx
+    ;push dx
+    push si
+    push di
+    push es
+    push ds
+    pusha
     cmp al, 13
     je .dc_print
     cmp al, 10
@@ -44,14 +45,15 @@ debug_char:
     mov ah, 0x0E
     mov bx, 0x0007
     int 0x10
-    pop ds           ; ← добавить
-    pop es           ; ← добавить
-    pop di           ; ← добавить
-    pop si           ; ← добавить
-    pop dx           ; ← добавить
-    pop cx           ; ← добавить
-    pop bx
-    pop ax
+    popa
+    pop ds
+    pop es
+    pop di
+    pop si
+    ;pop dx
+    ;pop cx
+    ;pop bx
+    ;pop ax
     ret
 
 ;Один ниббл: AL = 0..15

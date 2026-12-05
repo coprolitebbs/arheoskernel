@@ -528,26 +528,26 @@ dump_kernel:
     mov ds, ax
 
     ; Печатаем маркер размера [S2_SIZE]:
-    mov al, '['
-    call debug_char
-    mov al, 'S'
-    call debug_char
-    mov al, '2'
-    call debug_char
-    mov al, '_'
-    call debug_char
-    mov al, 'S'
-    call debug_char
-    mov al, 'I'
-    call debug_char
-    mov al, 'Z'
-    call debug_char
-    mov al, 'E'
-    call debug_char
-    mov al, ']'
-    call debug_char
-    mov al, ' '
-    call debug_char
+    ;mov al, '['
+    ;call debug_char
+    ;mov al, 'S'
+    ;call debug_char
+    ;mov al, '2'
+    ;call debug_char
+    ;mov al, '_'
+    ;call debug_char
+    ;mov al, 'S'
+    ;call debug_char
+    ;mov al, 'I'
+    ;call debug_char
+    ;mov al, 'Z'
+    ;call debug_char
+    ;mov al, 'E'
+    ;call debug_char
+    ;mov al, ']'
+    ;call debug_char
+    ;mov al, ' '
+    ;call debug_char
 
     ;Считываем 32-битное значение размера файла ядра
     mov ebx, [cs:kernel_size_pm]

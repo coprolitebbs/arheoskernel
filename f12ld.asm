@@ -83,6 +83,13 @@ start:
     ;pop cx
     ;pop bx
 
+    ;push si
+    ;push ds
+    push es
+    pusha
+
+    ;nop
+    ;nop
 
     ;Чтение и разбор BPB загрузочного сектора
     pusha
@@ -90,19 +97,37 @@ start:
     jc error
     popa
 
+    ;popa
+    ;pop es
+    ;pop ds
+    ;pop si
+
+    ;push si
+    ;push ds
+    ;push es
+    ;pusha
+
 
     ; ---- W: BPB прочитан ----
-    pusha
-    mov al, 'W'
-    call debug_char
-    popa
+    ;pusha
+    ;mov al, 'W'
+    ;call debug_char
+    ;popa
 
-    ;call vbe_init
+    ;push ds
+    push es
+    ;pusha
+    call vbe_init
+    ;popa
+    pop es
+
+    push es
+    ;pop ds
     ;Инициализация A20
     call a20_init
     call a20_enable
+    pop es
 
-    call vbe_init
 
     ;call disk_reset
     ;jc error
@@ -126,10 +151,10 @@ start:
 
     ;call disk_reset
 
-    pusha
-    mov al, 'X'
-    call debug_char
-    popa
+    ;pusha
+    ;mov al, 'X'
+    ;call debug_char
+    ;popa
 
     ;РЕД. 24: верификация головы FAT (chk_fat_head + дамп + перечитывание
     ;'x') УДАЛЕНА: проверять контрольными суммами нечего — образ всегда
@@ -146,10 +171,10 @@ start:
     pop es
     jc error
 
-    pusha
-    mov al, 'Y'
-    call debug_char
-    popa
+    ;pusha
+    ;mov al, 'Y'
+    ;call debug_char
+    ;popa
 
     ;call disk_reset
 
@@ -301,21 +326,25 @@ start:
     ;start: сегменты, SP, DF. Любая накопленная порча стека/регистров
     ;(обработчики BIOS, ветки ошибок, ретраи лестницы) обнуляется:
     ;vbe_init и всё дальше стартуют из чистого состояния.
-    cli
-    xor ax, ax
-    mov ds, ax
-    mov es, ax
-    mov ss, ax
-    mov sp, 0xFFF0          ;тот же стек, что и в start
-    xor bx, bx
-    xor cx, cx
-    xor dx, dx
-    xor si, si
-    xor di, di
-    xor bp, bp
-    cld
-    sti
+    ;cli
+    ;xor ax, ax
+    ;mov ds, ax
+    ;mov es, ax
+    ;mov ss, ax
+    ;mov sp, 0xFFF0          ;тот же стек, что и в start
+    ;xor bx, bx
+    ;xor cx, cx
+    ;xor dx, dx
+    ;xor si, si
+    ;xor di, di
+    ;xor bp, bp
+    ;cld
+    ;sti
 
+    popa
+    pop es
+    ;pop ds
+    ;pop si
 
 
     ;call vbe_init
@@ -340,21 +369,21 @@ start:
     ;вернуть не удалось, halt. Проба read-only (a20_probe_ro):
     ;a20_test здесь применять НЕЛЬЗЯ — он пишет [0xFFFF:0x0010] и
     ;при включённой A20 портит первый байт ядра в 0x100000.
-    call a20_probe_ro
-    jnc .a20_still_on
-    pusha
-    mov al, 'a'
-    call debug_char
-    popa
-    call a20_init
-    call a20_probe_ro
-    jnc .a20_still_on
-    pusha
-    mov al, 'A'
-    call debug_char
-    popa
-    jmp halt
-.a20_still_on:
+    ;call a20_probe_ro
+    ;jnc .a20_still_on
+    ;pusha
+    ;mov al, 'a'
+    ;call debug_char
+    ;popa
+    ;call a20_init
+    ;call a20_probe_ro
+    ;jnc .a20_still_on
+    ;pusha
+    ;mov al, 'A'
+    ;call debug_char
+    ;popa
+    ;jmp halt
+;.a20_still_on:
 
     ;РЕД. 26: диагностика зависания после 'C' на реальном железе.
     ;dump_kernel печатает размер ядра из записи корня + первые 64 байта
@@ -364,6 +393,7 @@ start:
     ;bin/kernel.bin на машине сборки; здоровый дамп начинается с
     ;'55 89 E5' (пролог gcc _start).
     ;call dump_kernel
+    ;jmp halt32
 
     ;Восстанавливаем дефолтные сегменты для сборщиков метаданных
     xor ax, ax
@@ -371,16 +401,54 @@ start:
     mov es, ax
 
     ;Формирование структур для ядра (пишут по адресу 0x9000)
+push es
+;push ds
+;push si
+;push di
+pusha
+
+popa
+;pop di
+;pop si
+;pop ds
+pop es
+
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+
+;nop
+;nop
+;nop
+;nop
+;nop
+;nop
+;nop
+;nop
+;nop
+;nop
+
     call build_fs_info
     call build_modules_info
     call build_boot_info
 
-    push es
-pusha
-mov al, 'C'
-call debug_char
-popa
-    pop es
+    ;push es
+;pusha
+;mov al, 'C'
+;call debug_char
+;popa
+;pop di
+;pop si
+;pop ds
+;pop es
+
     ;Переход в protected mode
     cli
 
@@ -397,6 +465,33 @@ popa
     or eax, 1
     mov cr0, eax
     jmp 0x08:pm_entry
+
+BITS 32
+pm_entry:
+    ;Инициализация 32-битных сегментов данных flat-модели
+    mov ax, 0x10
+    mov ds, ax
+    mov es, ax
+    mov fs, ax
+    mov gs, ax
+    mov ss, ax
+    mov esp, 0x90000            ;Стек ядра
+
+;jmp halt32
+    cli
+
+    ;Аргумент для ядра в EBX
+    mov ebx, BOOTINFO_ADDR
+
+    ;Передаем управление ядру операционной системы
+    jmp 0x08:0x100000
+
+halt32:
+    cli
+    hlt
+    jmp halt32
+
+BITS 16
 
 bpb_init:
     push es
@@ -532,30 +627,6 @@ error:
     call debug_char
     jmp halt
 
-BITS 32
-pm_entry:
-    ;Инициализация 32-битных сегментов данных flat-модели
-    mov ax, 0x10
-    mov ds, ax
-    mov es, ax
-    mov fs, ax
-    mov gs, ax
-    mov ss, ax
-    mov esp, 0x90000            ;Стек ядра
-
-;jmp halt32
-    cli
-
-    ;Аргумент для ядра в EBX
-    mov ebx, BOOTINFO_ADDR
-
-    ;Передаем управление ядру операционной системы
-    jmp 0x08:0x100000
-
-halt32:
-    cli
-    hlt
-    jmp halt32
 
 BITS 16
 halt:
