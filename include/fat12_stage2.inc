@@ -574,31 +574,68 @@ dump_kernel:
     mov al, 10
     call debug_char
 
+    ;РЕД. 28: окно unreal приведено к форме, доказанно работающей на
+    ;Geode GX1 (fat12_load_kernel_high — ядро грузится, '$' доходит;
+    ;ext2_load_kernel_high — hddld на Geode грузится). У зависающего
+    ;варианта было 4 отличия от доказанных окон:
+    ;  1) нет коррекции gdtr+2 перед lgdt (только удача, что её уже
+    ;     сделал load_kernel_high);
+    ;  2) near-jmp .pm_flush ВНУТРИ PM-окна (между cr0|=1 и загрузкой
+    ;     сегмента) — в доказанных окнах его нет;
+    ;  3) сегмент грузился в FS вместо GS;
+    ;  4) после выхода — перезагрузка SS и обнуление DS/ES вместо
+    ;     сохранения DS через push/pop.
+    ;Висяк на реальной машине ("[S2_SIZE] " и тишина) — внутри этого
+    ;окна. Теперь форма 1:1 как у доказанных.
     cli
+    push ds
+    mov eax, [cs:gdtr+2]
+    cmp eax, 0x7E00
+    jae .unreal_ok
+    add eax, 0x7E00
+    mov [cs:gdtr+2], eax
+.unreal_ok:
     lgdt [cs:gdtr]
+
     mov eax, cr0
     or eax, 1
     mov cr0, eax
-    jmp .pm_flush
-.pm_flush:
+
     mov ax, 0x10
-    mov fs, ax
+    mov gs, ax                  ;Взвели супер-лимит 4 ГБ в GS
+
     mov eax, cr0
     and eax, 0xFFFFFFFE
     mov cr0, eax
-    jmp .rm_flush
-.rm_flush:
-    xor ax, ax
-    mov ds, ax
-    mov es, ax
-    mov ss, ax
+
+.unreal_rm_clear:
+    pop ds
     sti
 
+    ;РЕД. 28 (часть 2): 64 байта копируются в буфер ОДНИМ проходом,
+    ;без единого вызова BIOS. int 10h НЕ обязан сохранять GS, а
+    ;перезагрузить GS в реальном режиме нельзя — mov в сегментный
+    ;регистр сбросит unreal-дескриптор (станет base=0x100, limit=64К),
+    ;и дальнейшие [gs:esi] уйдут в #GP через IVT[0Dh]. На этом BIOS
+    ;сегменты уже ловились битыми — не рискуем. Печать — вторым
+    ;проходом из буфера, когда GS уже не нужен.
+    cld
     mov esi, 0x100000
+    mov edi, dump_buf
     mov cx, 64
+.copy_buf:
+    mov al, [gs:esi]
+    mov [edi], al
+    inc esi
+    inc edi
+    dec cx
+    jnz .copy_buf
 
+    ;Печать дампа из буфера (DS=CS — как при входе в dump_kernel)
+    mov si, dump_buf
+    mov cx, 64
 .next_byte:
-    mov al, [fs:esi]
+    lodsb
     mov dl, al
     shr al, 4
     call .nibble_to_hex
@@ -609,19 +646,17 @@ dump_kernel:
     call .output_char
     mov al, ' '
     call .output_char
-    inc esi
-    mov eax, esi
-    sub eax, 0x100000
-    and eax, 15
-    jnz .loop_end
+.loop_end:
+    dec cx
+    jz .dump_done
+    test cx, 15             ;каждые 16 байт — перевод строки
+    jnz .next_byte
     mov al, 13
     call .output_char
     mov al, 10
     call .output_char
-.loop_end:
-    dec cx
-    jnz .next_byte
-
+    jmp .next_byte
+.dump_done:
     pop fs
     pop es
     pop ds
@@ -658,3 +693,7 @@ root_reread  db 0            ; 1 = корень уже перечитан в э�
 ;kernel_size    dd 0
 current_file_size dd 0
 kernel_load_offset dd 0
+
+;РЕД. 28: буфер дампа ядра (64 байта) — читается из 0x100000 через
+;unreal-GS без единого вызова BIOS, печатается потом отдельным проходом
+dump_buf: times 64 db 0
