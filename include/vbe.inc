@@ -335,15 +335,15 @@ vbe_init:
     mov [VBE_MODES_ADDR+VBE_TBL_CURRENT], ax
 
 .finish:
-    pusha
+    ;pusha
     ;Отладка - Успешно
-    mov al, 'S'
-    call debug_char
-    mov al, 'O'
-    call debug_char
-    mov al, 'K'
-    call debug_char
-    popa
+    ;mov al, 'S'
+    ;call debug_char
+    ;mov al, 'O'
+    ;call debug_char
+    ;mov al, 'K'
+    ;call debug_char
+    ;popa
 
     pop ds
     pop es

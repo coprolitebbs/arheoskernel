@@ -318,18 +318,6 @@ start:
 
     call vbe_init
 
-    ;РЕД. 30: ВСЯ отладка после vbe_init отключена. После 4F02 мы уже
-    ;в VESA LFB-графике 1024x768; teletype int 10h в этом режиме на
-    ;Geode (VSA BIOS) непредсказуем: висяки всегда случались в зоне
-    ;post-vbe_init печати ('SOK%C', '[S2_SIZE] ' + 't', '[S2_'),
-    ;причём каждый билд глох в новом месте. 't' после литерала —
-    ;доказательство схода с рельс: debug_char физически не умеет
-    ;печатать строчные буквы (нибблы — только [0-9A-F], прочие
-    ;маркеры — фиксированные). Маркеры сами могли быть причиной
-    ;зависания. До PM-перехода stage2 теперь молчит; ядро рисует
-    ;свой экран через LFB без единого вызова BIOS.
-
-    ;РЕД. 30: маркер '%' убран
     ;pusha
     ;mov al, '%'
     ;call debug_char
@@ -352,8 +340,6 @@ start:
     ;при включённой A20 портит первый байт ядра в 0x100000.
     call a20_probe_ro
     jnc .a20_still_on
-    ;РЕД. 30: печать 'a' убрана (teletype после смены режима
-    ;непредсказуем); логика восстановления A20 сохранена полностью
     ;pusha
     ;mov al, 'a'
     ;call debug_char
@@ -361,12 +347,10 @@ start:
     call a20_init
     call a20_probe_ro
     jnc .a20_still_on
-    ;РЕД. 30: печать 'A' убрана; при мёртвой A20 машина всё равно
-    ;нежизнеспособна, halt ниже остаётся
-    ;pusha
-    ;mov al, 'A'
-    ;call debug_char
-    ;popa
+    pusha
+    mov al, 'A'
+    call debug_char
+    popa
     jmp halt
 .a20_still_on:
 
@@ -377,8 +361,6 @@ start:
     ;виден при любом последующем зависании. Эталон: xxd -l 64
     ;bin/kernel.bin на машине сборки; здоровый дамп начинается с
     ;'55 89 E5' (пролог gcc _start).
-    ;РЕД. 30: dump_kernel отключён: ~150 teletype-символов в графике
-    ;+ unreal-окно. Печать в графике непредсказуема (см. РЕД. 30 выше).
     ;call dump_kernel
 
     ;Восстанавливаем дефолтные сегменты для сборщиков метаданных
@@ -391,13 +373,12 @@ start:
     call build_modules_info
     call build_boot_info
 
-    push es
-    ;РЕД. 30: маркер 'C' убран — последний вывод перед PM-переходом
-    ;pusha
-    ;mov al, 'C'
-    ;call debug_char
-    ;popa
-    pop es
+    ;push es
+;pusha
+;mov al, 'C'
+;call debug_char
+;popa
+    ;pop es
     ;Переход в protected mode
     cli
 
