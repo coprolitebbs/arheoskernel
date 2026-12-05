@@ -102,6 +102,8 @@ start:
     call a20_init
     call a20_enable
 
+    call vbe_init
+
     ;call disk_reset
     ;jc error
 
@@ -316,7 +318,7 @@ start:
 
 
 
-    call vbe_init
+    ;call vbe_init
 
     ;pusha
     ;mov al, '%'
@@ -340,10 +342,10 @@ start:
     ;при включённой A20 портит первый байт ядра в 0x100000.
     call a20_probe_ro
     jnc .a20_still_on
-    ;pusha
-    ;mov al, 'a'
-    ;call debug_char
-    ;popa
+    pusha
+    mov al, 'a'
+    call debug_char
+    popa
     call a20_init
     call a20_probe_ro
     jnc .a20_still_on
@@ -373,12 +375,12 @@ start:
     call build_modules_info
     call build_boot_info
 
-    ;push es
-;pusha
-;mov al, 'C'
-;call debug_char
-;popa
-    ;pop es
+    push es
+pusha
+mov al, 'C'
+call debug_char
+popa
+    pop es
     ;Переход в protected mode
     cli
 
