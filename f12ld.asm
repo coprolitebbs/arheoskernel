@@ -109,17 +109,19 @@ start:
 
 
     ; ---- W: BPB прочитан ----
+    push es
     pusha
     mov al, 'W'
     call debug_char
     popa
+    pop es
 
     ;push ds
-    pusha
-    push es
-    call vbe_init
-    pop es
-    popa
+    ;pusha
+    ;push es
+    ;call vbe_init
+    ;pop es
+    ;popa
 
     pusha
     mov al, 'v'
