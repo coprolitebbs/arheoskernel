@@ -1,0 +1,218 @@
+--- a/include/vbe.inc
++++ b/include/vbe.inc
+@@ -13,6 +13,14 @@
+ ; You should have received a copy of the GNU General Public License
+ ; along with this program. If not, see <https://www.gnu.org/licenses/>.
+ 
++; РЕД. (Geode GX1): БУФЕРЫ VBE ПЕРЕНЕСЕНЫ ИЗ КОДА (CS) В НИЖНЮЮ ПАМЯТЬ (DS=0).
++;
++; vbe_ctrl_info(512) и mode_info(256) раньше лежали в образе stage2 (ORG 0x7E00)
++; и заполнялись через ES=CS -> физически писались в диапазон ~0x8C00..0x94FF,
++; ПЕРЕКРЫВАЯ СТЕК (sp=0xFFF0, ss=0 => живой стек 0x9000..0xFFF0). Реальный VGA
++; BIOS на Geode забивал туда полные структуры, затирая return-адреса ->
++; зависание внутри vbe_init, исчезающее при любом сдвиге кода (nop/pusha).
++; Теперь все обращения к буферам идут через DS=0 по фиксированным адресам 0x0D00/0x0F00.
++
+ ;vbe.inc — инициализация VESA VBE в stage2:
+ ;  1) 4F00 — информация о контроллере;
+ ;  2) vbe_enum_modes — перечисление ВСЕХ LFB-режимов в таблицу 0x5400
+@@ -27,6 +35,12 @@
+ 
+ BITS 16
+ 
++;Адреса буферов в нижней памяти (сегмент 0). 0x0D00..0x0EFF — контроллер-инфо,
++;0x0F00..0x0FFF — mode_info. Область 0x600..0x27FF занята BPB-сектором/FAT-scratch,
++;выше 0x5500 — таблицы VBE/bootinfo; здесь свободно и не конфликтует со стеком (0x9000+).
++VBE_CI_ADDR   equ 0x0D00
++VBE_MI_ADDR   equ 0x0F00
++
+ ;Глобальные переменные (совместимость со старым кодом и bootinfo_builder)
+ lfb_addr:       dd 0
+ pitch:          dd 0
+@@ -40,8 +54,6 @@
+ ;банковский режим из PM всё равно не работает без тримплина)
+ graphics_flags: dd 0
+ 
+-vbe_ctrl_info:  times 512 db 0
+-mode_info:      times 256 db 0
+ msg_err:        db "VBE Error!", 0
+ 
+ best_mode:      dw 0
+@@ -76,13 +88,15 @@ vbe_init:
+     mov word [enum_cnt], 0
+ 
+     ;Отладка: старт
+     mov al, 'v'
+     call debug_char
+ 
+     ;Получение информации о контроллере
+-    mov ax, cs
++    xor ax, ax              ; РЕД.: ES=0, буфер в нижней памяти, НЕ в CS
+     mov es, ax
+-    mov di, vbe_ctrl_info
++    mov di, VBE_CI_ADDR
+     ;Сигнатура VBE2 обязана лежать в буфере ДО вызова: без неё BIOS имеет
+     ;право ответить структурой VBE 1.x без полного списка режимов
+     mov word [es:di], 0x4256             ;"VB"
+     mov word [es:di+2], 0x3245           ;"E2"
+     mov ax, 0x4F00
+     int 0x10
+     cmp ax, 0x004F
+     jne .vbe_fail
+ 
+     mov al, 'O'                 ;OK Controller
+     call debug_char
+ 
+     ;Отсутствие списка режимов (битый BIOS) — сразу в fallback-перебор,
+     ;иначе vbe_enum_modes пойдёт lodsw-ом с указателем 0:0 по IVT
+-    mov eax, [cs:vbe_ctrl_info+0x0E]
++    mov eax, [es:di+0x0E]       ; РЕД.: читаем из ES=0 буфера
+     test eax, eax
+     jz .fallback_scan
+@@ -142,17 +156,17 @@ .fallback_scan:
+     jge .fb_check
+ 
+     ;Запрос информации о режиме BX
+-    mov ax, cs
++    xor ax, ax                  ; РЕД.: ES=0
+     mov es, ax
+-    mov di, mode_info
++    mov di, VBE_MI_ADDR
+     mov ax, 0x4F01
+     mov cx, bx
+     int 0x10
+     cmp ax, 0x004F
+     jne .fb_next
+ 
+     ;Проверка атрибутов — логика старого кода сохранена
+-    mov ax, [cs:mode_info + 0]
++    mov ax, [es:di + 0]         ; РЕД.: ES=0
+     test ax, 0x0002
+     jz .fb_next
+ 
+     ;Чтение параметров
+-    mov ax, [cs:mode_info + 18]         ;X
+-    mov dx, [cs:mode_info + 20]         ;Y
+-    movzx cx, byte [cs:mode_info + 25]  ;BPP
++    mov ax, [es:di + 18]                ;X
++    mov dx, [es:di + 20]                ;Y
++    movzx cx, byte [es:di + 25]         ;BPP
+@@ -249,37 +263,37 @@ .fill_vars:
+     ;Запрос mode_info реально выставленного режима.
+     ;4F01 принимает чистый номер режима: флаги LFB/очистки экрана
+     ;(биты 14-15) некоторые BIOS считают за неизвестный режим
+-    mov ax, cs
++    xor ax, ax                  ; РЕД.: ES=0
+     mov es, ax
+-    mov di, mode_info
++    mov di, VBE_MI_ADDR
+     mov ax, 0x4F01
+     mov cx, bx
+     and cx, 0x3FFF
+     int 0x10
+     cmp ax, 0x004F
+     jne .vbe_fail_info
+ 
+     ;Заполнение переменных
+-    movzx eax, word [cs:mode_info + 18]
++    movzx eax, word [es:di + 18]
+     mov [cs:screen_width], eax
+ 
+-    movzx eax, word [cs:mode_info + 20]
++    movzx eax, word [es:di + 20]
+     mov [cs:screen_height], eax
+ 
+-    mov al, [cs:mode_info + 0x19]
++    mov al, [es:di + 0x19]
+     mov [bpp], al
+ 
+     movzx ecx, al
+     add ecx, 7
+     shr ecx, 3
+     mov eax, ecx
+     mov [bytes_pp], eax
+ 
+-    movzx eax, word [cs:mode_info + 0x10]
++    movzx eax, word [es:di + 0x10]
+     mov [pitch], eax
+ 
+-    mov eax, [cs:mode_info + 0x28]
++    mov eax, [es:di + 0x28]
+     mov [lfb_addr], eax
+ 
+     ;Если работаем LFB-режимом — фиксируем текущий режим в таблице.
+     ;Для банковского режима таблицу не трогаем: vesa-драйвер в ядре сам
+     ;откажется регистрироваться (нет LFB — нет и нашего пути)
+     cmp dword [graphics_flags], 1
+     jne .finish
+-    mov eax, [cs:mode_info + 0x28]
++    mov eax, [es:di + 0x28]
+     test eax, eax
+     jz .finish
+@@ -395,16 +409,16 @@ vbe_enum_modes:
+     ;Шапка таблицы (DS ещё равен 0 — как на входе)
+     mov word [VBE_MODES_ADDR+VBE_TBL_MAGIC], (VBE_TABLE_MAGIC & 0xFFFF)
+     mov word [VBE_MODES_ADDR+VBE_TBL_MAGIC+2], (VBE_TABLE_MAGIC >> 16)
+-    mov ax, [cs:vbe_ctrl_info+4]        ;VbeVersion (BCD)
++    mov ax, [VBE_CI_ADDR+4]             ;РЕД.: буфер в 0:VBE_CI_ADDR (DS=0 на входе)
+     mov [VBE_MODES_ADDR+VBE_TBL_VERSION], ax
+     mov word [VBE_MODES_ADDR+VBE_TBL_COUNT], 0
+     mov word [VBE_MODES_ADDR+VBE_TBL_CURRENT], 0xFFFF
+     mov word [VBE_MODES_ADDR+VBE_TBL_RESERVED], 0
+     mov word [cs:enum_cnt], 0
+ 
+     ;DS:SI -> список режимов контроллера (VideoModePtr, offset:segment)
+-    mov si, [cs:vbe_ctrl_info+0x0E]     ;offset
+-    mov ax, [cs:vbe_ctrl_info+0x10]     ;segment
++    mov si, [VBE_CI_ADDR+0x0E]          ;offset
++    mov ax, [VBE_CI_ADDR+0x10]          ;segment
+     mov ds, ax
+     cld
+@@ -419,10 +433,10 @@ .next_mode:
+ 
+     ;4F01 по режиму: буфер в CS:mode_info
+     push si
+     push ds
+-    mov ax, cs
++    xor ax, ax                          ; РЕД.: ES=0
+     mov es, ax
+-    mov di, mode_info
++    mov di, VBE_MI_ADDR
+     mov cx, dx
+     mov ax, 0x4F01
+     int 0x10
+     cmp ax, 0x004F
+     jne .enum_skip
+ 
+     ;Фильтры: режим поддерживается + графический + цветной
+-    mov ax, [cs:mode_info+0]
++    mov ax, [es:di+0]                   ; РЕД.: ES=0
+     test ax, 0x0001                     ;бит 0: supported in hardware
+     jz .enum_skip
+     test ax, 0x0010                     ;бит 4: graphics mode
+     jz .enum_skip
+     test ax, 0x0008                     ;бит 3: color mode
+     jz .enum_skip
+ 
+     ;Глубина цвета
+-    mov al, [cs:mode_info+0x19]
++    mov al, [es:di+0x19]
+     cmp al, 8
+     je .enum_bpp_ok
+     ...
+-    mov eax, [cs:mode_info+0x28]
++    mov eax, [es:di+0x28]
+     test eax, eax
+     jz .enum_skip
+     ;Запись в таблицу (ES=0, DI = 0x540C + номер*16)
+     ...
+-    mov ax, [cs:mode_info+0x12]
+-    mov ax, [cs:mode_info+0x14]
+-    mov al, [cs:mode_info+0x19]
+-    mov ax, [cs:mode_info+0x10]
+-    mov eax, [cs:mode_info+0x28]
++    mov ax, [es:di+0x12]
++    mov ax, [es:di+0x14]
++    mov al, [es:di+0x19]
++    mov ax, [es:di+0x10]
++    mov eax, [es:di+0x28]

@@ -17,19 +17,34 @@
 BITS 16
 ORG 0x7E00
 
-start:
-    ;аппаратная фиксация стека реального режима
+global _stage2_start
+_start:
+    jmp _stage2_entry
+    nop
+    nop
+
+_stage2_entry:
     cli
     xor ax, ax
     mov ds, ax
     mov es, ax
     mov ss, ax
-    ;mov sp, 0x9C00
-    ;mov sp, 0x7C00
     mov sp, 0xFFF0
     sti
 
     mov [cs:drive], dl
+
+    ;push si
+    push es
+
+    ;push dx
+    ;call vbe_init
+    ;Инициализация A20
+    call a20_init
+    call a20_enable
+
+
+    ;pop dx
 
     ;РЕД. 24: проверка целостности (маркер "S2*63*" + cmpsb) УДАЛЕНА:
     ;образы дискет всегда пересобираются ЦЕЛИКОМ через build.sh и
@@ -39,13 +54,14 @@ start:
     ;Инициализация поллингового FDC-драйвера (include/fdc_pio.inc).
     ;BIOS int 13h на TA-NC529/CS5530 зависает в ожидании IRQ6,
     ;поэтому все чтения stage2 идёт мимо BIOS.
-    call fdc_drv_init
 
     ;pusha
     ;mov al, 'T'
     ;call debug_char
     ;popa
 
+
+    call fdc_drv_init
 
 
     ;Инициализация контроллера диска
@@ -83,19 +99,19 @@ start:
     ;pop cx
     ;pop bx
 
-    push si
+    ;push si
     ;push ds
-    push es
+    ;push es
     ;pusha
 
     ;nop
     ;nop
 
     ;Чтение и разбор BPB загрузочного сектора
-    ;pusha
+    pusha
     call bpb_init
     jc error
-    ;popa
+    popa
 
 
     ;popa
@@ -119,34 +135,17 @@ start:
 
 
 
-    push es
+    ;push es
     ;push si
 
-    pusha
-    mov al, 'v'
-    call debug_char
-    popa
-
-    ;push es
-    pusha
-    ;pop ds
-    ;Инициализация A20
-    call a20_init
-    call a20_enable
-    popa
-    ;pop es
-    pusha
-    mov al, 'a'
-    call debug_char
-    popa
-
-    ;push ds
     ;pusha
-    ;push es
-    call vbe_init
-    ;pop es
+    ;mov al, 'v'
+    ;call debug_char
     ;popa
 
+
+    ;pop es
+    ;push es
 
 
     ;call disk_reset
@@ -364,10 +363,10 @@ start:
     ;popa
     pop es
     ;pop ds
-    pop si
+    ;pop si
 
 
-    ;call vbe_init
+    call vbe_init
 
     ;pusha
     ;mov al, '%'
