@@ -188,8 +188,12 @@ haltq:
     jmp .haltq_loop
 
 ; ---- Печать AL через BIOS teletype. AH/BX портятся, AX сохраняется ----
+; РЕД. 32: дубль в порт 0xE9 (QEMU debugcon) — маркеры stage1 ('S','l',
+; 'e') видны в отладочном логе независимо от видеорежима; на реальном
+; железе запись в недекодированный порт 0xE9 — no-op
 prt:
     push ax
+    out 0xE9, al
     mov ah, 0x0E
     mov bx, 0x0007
     int 0x10

@@ -21,6 +21,14 @@
 ;управляющие коды) печатаются как '?': лог с экрана всегда можно
 ;переписать без нестандартных глифов (стрелки и псевдографика
 ;неудобно переносить в текст)
+;РЕД. 32: КАЖДЫЙ символ дублируется в порт 0xE9 (QEMU debugcon).
+;Зачем: vbe_init переключает VESA-графику, экран ОЧИЩАЕТСЯ, и все
+;маркеры, напечатанные до смены режима ('S','l','e','U','W'), а
+;зависимости от эмуляции teletype у VSA — и все после него ('v',
+;'a','X','Y','e','Disk error') — на реальной машине невидимы или
+;искажены. Порт 0xE9 в QEMU (isa-debugcon) показывает ПОЛНЫЙ след
+;независимо от видеорежима; на реальном железе запись в
+;недекодированный порт 0xE9 — no-op (вышел на ISA-шину и умер).
 debug_char:
     ;push ax
     ;push bx
@@ -42,6 +50,7 @@ debug_char:
 .dc_sub:
     mov al, '?'
 .dc_print:
+    out 0xE9, al                ; РЕД. 32: дубль в debugcon (см. шапку)
     mov ah, 0x0E
     mov bx, 0x0007
     int 0x10
@@ -83,6 +92,7 @@ debug_hex_byte:
 print_char:
     push ax
     push bx
+    out 0xE9, al                ; РЕД. 32: дубль в debugcon (см. шапку)
     ;РЕД. 22: BX НЕ задавался — teletype (int 10h AH=0Eh) писал в
     ;страницу BH, унаследованную от мусора вызывающего кода. На
     ;реальной машине BH часто != 0: все сообщения (S2 TRUNC, Disk
@@ -172,10 +182,10 @@ debug_out_char:
 
 
 dump_of_catalogue:
-	;ДАМП КОРНЕВОГО КАТАЛОГА (первые 32 байта)
-	push si
-	push es
-	push ds
+        ;ДАМП КОРНЕВОГО КАТАЛОГА (первые 32 байта)
+        push si
+        push es
+        push ds
     mov dx, 0xE9
     mov si, msg_root_dump
     call print_debug
@@ -200,15 +210,15 @@ dump_root:
     pop es
     xor ax, ax
     mov ds, ax
-	pop ds
-	pop es
-	pop si
+        pop ds
+        pop es
+        pop si
 
-	ret
+        ret
 
 cluster_size_debug:
-	push ds
-	push es
+        push ds
+        push es
     ;Отладка: cluster и size
     mov dx, 0xE9
     mov si, msg_debug_info
@@ -223,14 +233,14 @@ cluster_size_debug:
     out dx, al
     mov al, 10
     out dx, al
-	pop es
-	pop ds
+        pop es
+        pop ds
 
-	ret
+        ret
 
 dump_kernel_16bytes:
-	push si
-	;Вывод первых 16 байт ядра
+        push si
+        ;Вывод первых 16 байт ядра
     mov dx, 0xE9
     mov si, msg_debug
     call print_debug
@@ -253,12 +263,12 @@ dump:
     out dx, al
     pop si
 
-	ret
+        ret
 
 
 dump_ext2:
-	push si
-	;Вывод первых 16 байт
+        push si
+        ;Вывод первых 16 байт
     mov dx, 0xE9
     mov si, msg_debug
     call print_debug
@@ -281,12 +291,12 @@ dump2:
     out dx, al
     pop si
 
-	ret
+        ret
 
 
 dump_fat12:
-	push si
-	;Вывод первых 16 байт
+        push si
+        ;Вывод первых 16 байт
     mov dx, 0xE9
     mov si, msg_debug
     call print_debug
@@ -309,11 +319,11 @@ dump3:
     out dx, al
     pop si
 
-	ret
+        ret
 
 dump_block:
-	push si
-	;Вывод первых 16 байт
+        push si
+        ;Вывод первых 16 байт
     mov dx, 0xE9
     mov si, msg_debug
     call print_debug
@@ -336,7 +346,7 @@ dump4:
     out dx, al
     pop si
 
-	ret
+        ret
 
 debug_hex_dword:
     push eax
