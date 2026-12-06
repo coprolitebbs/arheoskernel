@@ -115,7 +115,16 @@ start:
     popa
 
     ;push ds
+    pusha
+    push es
+    call vbe_init
+    pop es
+    popa
 
+    pusha
+    mov al, 'v'
+    call debug_char
+    popa
 
     ;push es
     pusha
@@ -125,17 +134,18 @@ start:
     call a20_enable
     popa
     ;pop es
-
-    push es
     pusha
-    call vbe_init
-    popa
-    pop es
-
-    pusha
-    mov al, 'v'
+    mov al, 'a'
     call debug_char
     popa
+
+    ;push es
+    ;pusha
+
+    ;popa
+    ;pop es
+
+
 
     ;call disk_reset
     ;jc error
@@ -323,8 +333,8 @@ start:
     call debug_char
     popa
 
-;call dump_kernel
-;jmp halt
+call dump_kernel
+jmp halt
 
     ;РЕД. 29: ПОЛНЫЙ СБРОС СОСТОЯНИЯ CPU ПОСЛЕ ФАЗЫ ЗАГРУЗКИ.
     ;К моменту '$' ни один регистр больше не нужен: drive — в [cs:drive],
@@ -350,7 +360,7 @@ start:
     ;sti
 
     ;popa
-    ;pop es
+    pop es
     ;pop ds
     ;pop si
 
@@ -419,7 +429,7 @@ start:
 ;pop di
 ;pop si
 ;pop ds
-pop es
+;pop es
 
 ;nop
 ;nop
@@ -500,6 +510,23 @@ halt32:
     jmp halt32
 
 BITS 16
+
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
 
 bpb_init:
     push es
