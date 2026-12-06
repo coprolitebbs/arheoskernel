@@ -86,7 +86,7 @@ start:
     ;push si
     ;push ds
     push es
-    pusha
+    ;pusha
 
     ;nop
     ;nop
@@ -109,25 +109,33 @@ start:
 
 
     ; ---- W: BPB прочитан ----
-    ;pusha
-    ;mov al, 'W'
-    ;call debug_char
-    ;popa
+    pusha
+    mov al, 'W'
+    call debug_char
+    popa
 
     ;push ds
-    push es
-    ;pusha
-    call vbe_init
-    ;popa
-    pop es
 
-    push es
+
+    ;push es
+    pusha
     ;pop ds
     ;Инициализация A20
     call a20_init
     call a20_enable
+    popa
+    ;pop es
+
+    push es
+    pusha
+    call vbe_init
+    popa
     pop es
 
+    pusha
+    mov al, 'v'
+    call debug_char
+    popa
 
     ;call disk_reset
     ;jc error
@@ -151,10 +159,10 @@ start:
 
     ;call disk_reset
 
-    ;pusha
-    ;mov al, 'X'
-    ;call debug_char
-    ;popa
+    pusha
+    mov al, 'X'
+    call debug_char
+    popa
 
     ;РЕД. 24: верификация головы FAT (chk_fat_head + дамп + перечитывание
     ;'x') УДАЛЕНА: проверять контрольными суммами нечего — образ всегда
@@ -171,10 +179,10 @@ start:
     pop es
     jc error
 
-    ;pusha
-    ;mov al, 'Y'
-    ;call debug_char
-    ;popa
+    pusha
+    mov al, 'Y'
+    call debug_char
+    popa
 
     ;call disk_reset
 
@@ -341,8 +349,8 @@ start:
     ;cld
     ;sti
 
-    popa
-    pop es
+    ;popa
+    ;pop es
     ;pop ds
     ;pop si
 
@@ -401,28 +409,28 @@ start:
     mov es, ax
 
     ;Формирование структур для ядра (пишут по адресу 0x9000)
-push es
+;push es
 ;push ds
 ;push si
 ;push di
-pusha
+;pusha
 
-popa
+;popa
 ;pop di
 ;pop si
 ;pop ds
 pop es
 
-nop
-nop
-nop
-nop
-nop
-nop
-nop
-nop
-nop
-nop
+;nop
+;nop
+;nop
+;nop
+;nop
+;nop
+;nop
+;nop
+;nop
+;nop
 
 ;nop
 ;nop
@@ -502,7 +510,7 @@ bpb_init:
     push si
 
     pusha
-    mov al, '>'
+    mov al, 'U'
     call debug_char
     popa
 
