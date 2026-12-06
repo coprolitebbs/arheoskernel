@@ -83,7 +83,7 @@ start:
     ;pop cx
     ;pop bx
 
-    ;push si
+    push si
     ;push ds
     push es
     ;pusha
@@ -92,10 +92,11 @@ start:
     ;nop
 
     ;Чтение и разбор BPB загрузочного сектора
-    pusha
+    ;pusha
     call bpb_init
     jc error
-    popa
+    ;popa
+
 
     ;popa
     ;pop es
@@ -109,19 +110,17 @@ start:
 
 
     ; ---- W: BPB прочитан ----
-    push es
+    ;push es
     pusha
     mov al, 'W'
     call debug_char
     popa
-    pop es
-
-    ;push ds
-    ;pusha
-    ;push es
-    ;call vbe_init
     ;pop es
-    ;popa
+
+
+
+    push es
+    ;push si
 
     pusha
     mov al, 'v'
@@ -141,11 +140,12 @@ start:
     call debug_char
     popa
 
-    ;push es
+    ;push ds
     ;pusha
-
-    ;popa
+    ;push es
+    call vbe_init
     ;pop es
+    ;popa
 
 
 
@@ -335,8 +335,8 @@ start:
     call debug_char
     popa
 
-call dump_kernel
-jmp halt
+;call dump_kernel
+;jmp halt
 
     ;РЕД. 29: ПОЛНЫЙ СБРОС СОСТОЯНИЯ CPU ПОСЛЕ ФАЗЫ ЗАГРУЗКИ.
     ;К моменту '$' ни один регистр больше не нужен: drive — в [cs:drive],
@@ -364,7 +364,7 @@ jmp halt
     ;popa
     pop es
     ;pop ds
-    ;pop si
+    pop si
 
 
     ;call vbe_init
