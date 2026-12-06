@@ -756,17 +756,17 @@ msg_bpb         db "BPB: ", 0
 msg_delimiter   db " : ", 0
 
 %include "include/bootinfo_builder.inc"
-%include "include/debug.inc"
 %include "include/fdc_pio.inc"
 %include "include/fat12_stage2.inc"
 %include "include/vbe.inc"
 %include "include/a20.inc"
 %include "include/gdt.inc"
 %include "include/graphics.inc"
-%include "include/font.inc"
 %include "include/e820.inc"
 %include "include/fat12_bootinfo.inc"
 %include "include/bootinfo.inc"
+%include "include/debug.inc"
+%include "include/font.inc"
 
 ;Выравнивание и заполнение до фиксированного размера Stage 2
 ;(63 сектора = 32256 байт)
