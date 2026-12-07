@@ -78,10 +78,13 @@
 //оба транспорта под общим kernel_schedule_lock и одновременно не выполняются
 #define FLOPPY_DMA_BUFFER   0x00070000
 
-//Data rate (CCR 0x3F7)
-#define FDC_RATE_250K       0x00    //720K/360K/820K (DD)
+//Data rate (CCR 0x3F7 / DSR 0x3F4, биты 1:0).
+//Кодировка по datasheet NEC765/Intel 82077AA (та же в QEMU):
+//  00 = 500 kbps, 01 = 300 kbps, 10 = 250 kbps, 11 = 1 Mbps.
+//НЕ инвертировать: 0x02 — это 250K (DD), 0x00 — 500K (HD)
+#define FDC_RATE_500K       0x00    //1.2M/1.44M (HD)
 #define FDC_RATE_300K       0x01    //PC-8800 (редкость, не используется)
-#define FDC_RATE_500K       0x02    //1.2M/1.44M (HD)
+#define FDC_RATE_250K       0x02    //720K/360K/820K (DD)
 #define FDC_RATE_1M         0x03    //2.88M (ED)
 
 //Максимум дискет-устройств в block_driver (fd0 + fd1)
