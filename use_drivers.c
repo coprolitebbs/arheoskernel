@@ -463,7 +463,8 @@ int load_additional_drivers(cfg_file_t *cfg)
             case DESCR_SOUND_DRIVER:       //Звуковой драйвер
             {
                 snd_driver_t *sdrv = (snd_driver_t *)fb_descr->struct_ptr;
-                if (!sdrv || (!sdrv->pcm && !sdrv->mixer))
+                //драйвер без pcm/mixer допустим, если отдаёт Ring 3 интерфейс
+                if (!sdrv || (!sdrv->pcm && !sdrv->mixer && !sdrv->user_api))
                 {
                     res = DRV_STATUS_LOAD_ERROR;
                     //Расшифровка diag-кодов детекта (snd_driver_t->debug1,

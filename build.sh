@@ -227,6 +227,9 @@ $CC $USER_CCFLAGS_ELF -c userspace/lib/ustd.c -o bin/u_std_elf.o
 #Библиотека драйверного ioctl-интерфейса (SYS_DRV_*)
 $CC $USER_CCFLAGS -c userspace/lib/udrv.c -o bin/u_udrv.o
 $CC $USER_CCFLAGS_ELF -c userspace/lib/udrv.c -o bin/u_udrv_elf.o
+#Общая аудио-библиотека (активный драйвер через drv_open("sound"), SND_UOP_*)
+$CC $USER_CCFLAGS -c userspace/lib/uaudio.c -o bin/u_uaudio.o
+$CC $USER_CCFLAGS_ELF -c userspace/lib/uaudio.c -o bin/u_uaudio_elf.o
 #Библиотека работы с памятью для пользовательских приложений
 $CC $USER_CCFLAGS -c userspace/lib/umemory.c -o bin/u_memory.o
 $CC $USER_CCFLAGS_ELF -c userspace/lib/umemory.c -o bin/u_memory_elf.o
@@ -269,8 +272,12 @@ $CC $USER_CCFLAGS_ELF -c userspace/examples/gputest/gputest.c -o bin/u_gputest.o
 #mouse test — u_mouse_elf.o не передаем в -c (там он молча игнорируется),
 #он линкуется в mtest.elf ниже
 $CC $USER_CCFLAGS_ELF -c userspace/examples/mouse_test/mtest.c -o bin/u_mtest.o
-#beep — тест ioctl-интерфейса драйверов на AC97
-$CC $USER_CCFLAGS_ELF -c userspace/examples/beep/beep.c -o bin/u_beep.o
+#beep — тест ioctl-интерфейса драйверов на AC97 (приватный AC97_OP_GET_INFO + универсальные SND_UOP_*)
+$CC $USER_CCFLAGS -c userspace/examples/beep/beep.c -o bin/u_beep.o
+$CC $USER_CCFLAGS_ELF -c userspace/examples/beep/beep.c -o bin/u_beep_elf.o
+#sine — демонстрация общей аудио-библиотеки (uaudio): без привязки к железу
+$CC $USER_CCFLAGS -c userspace/examples/sine/sine.c -o bin/u_sine.o
+$CC $USER_CCFLAGS_ELF -c userspace/examples/sine/sine.c -o bin/u_sine_elf.o
 
 #Утилиты
 #Командный процессор sekhmet
@@ -347,6 +354,10 @@ $LD -m elf_i386 --oformat binary -N -T ./userspace/lib/userspace.ld -Ttext 0x480
 $LD -m elf_i386 --oformat binary -N -T ./userspace/lib/userspace.ld -Ttext 0x48000000 -e _start bin/u_std.o bin/u_mkdir.o -o bin/mkdir.bin
 $LD -m elf_i386 --oformat binary -N -T ./userspace/lib/userspace.ld -Ttext 0x48000000 -e _start bin/u_std.o bin/u_rmdir.o -o bin/rmdir.bin
 $LD -m elf_i386 --oformat binary -N -T ./userspace/lib/userspace.ld -Ttext 0x48000000 -e _start bin/u_std.o bin/u_lib.o bin/u_memory.o bin/u_uimage.o bin/u_setbg.o -o bin/setbg.bin
+#beep.bin — flat-версия для дискеты (автостарт boot.cfg: /bin/beep.bin)
+$LD -m elf_i386 --oformat binary -N -T ./userspace/lib/userspace.ld -Ttext 0x48000000 -e _start bin/u_std.o bin/u_udrv.o bin/u_beep.o -o bin/beep.bin
+#sine.bin — flat-версия общей аудио-библиотеки (uaudio использует udrv)
+$LD -m elf_i386 --oformat binary -N -T ./userspace/lib/userspace.ld -Ttext 0x48000000 -e _start bin/u_std.o bin/u_udrv.o bin/u_uaudio.o bin/u_sine.o -o bin/sine.bin
 $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_memory_elf.o bin/u_lib_elf.o bin/u_uconfig_elf.o bin/u_uimage_elf.o bin/u_sekhmet.o -o bin/sekhmet.elf
 $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_memory_elf.o bin/u_thoth.o bin/u_thoth_platform.o -o bin/thoth.elf
 $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_lib_elf.o bin/u_udevices_elf.o bin/u_lsusb.o -o bin/lsusb.elf
@@ -355,7 +366,8 @@ $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_memory_elf.o bin/u_lib_elf.o bin/u_u
 $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_ugraph_elf.o bin/u_graphinfo.o -o bin/graphinfo.elf
 $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_lib_elf.o bin/u_df.o -o bin/df.elf
 $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_memory_elf.o bin/u_lib_elf.o bin/u_arcom_ui.o bin/u_arcom_core.o bin/u_arcom_ah.o bin/u_arcom_am.o -o bin/arcom.elf
-$LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_udrv_elf.o bin/u_beep.o -o bin/beep.elf
+$LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_udrv_elf.o bin/u_beep_elf.o -o bin/beep.elf
+$LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_udrv_elf.o bin/u_uaudio_elf.o bin/u_sine_elf.o -o bin/sine.elf
 
 #clear
 #rm -f bin/*.o
@@ -404,6 +416,12 @@ create_fat_image() {
     mmd -i "$IMG" ::/BIN
     mcopy -i "$IMG" bin/sekhmet.elf ::/BIN/
     mcopy -i "$IMG" bin/halt.bin ::/BIN/
+    #beep.bin/sine.bin — звуковые тесты (boot.cfg: autostart=/bin/beep.bin);
+    #на 720K дискету не влезают — только в 1440K
+    if [ "$SIZE" -eq 1440 ]; then
+        mcopy -i "$IMG" bin/beep.bin ::/BIN/BEEP.BIN
+        mcopy -i "$IMG" bin/sine.bin ::/BIN/SINE.BIN
+    fi
     #mcopy -i "$IMG" bin/hello.bin ::/BIN/
     mcopy -i "$IMG" bin/chorus.bin ::/BIN/
     mcopy -i "$IMG" bin/cat.bin ::/BIN/
@@ -520,6 +538,9 @@ e2cp bin/sc_test.elf tmp_ext2.img:/usbin/sc_test.elf
 e2cp bin/gputest.elf tmp_ext2.img:/usbin/gputest.elf
 e2cp bin/mtest.elf tmp_ext2.img:/usbin/mtest.elf
 e2cp bin/beep.elf tmp_ext2.img:/usbin/beep.elf
+e2cp bin/sine.elf tmp_ext2.img:/usbin/sine.elf
+e2cp bin/beep.bin tmp_ext2.img:/bin/beep.bin
+e2cp bin/sine.bin tmp_ext2.img:/bin/sine.bin
 
 e2cp bin/sekhmet.elf tmp_ext2.img:/bin/sekhmet.elf
 e2cp bin/halt.bin tmp_ext2.img:/bin/halt.bin

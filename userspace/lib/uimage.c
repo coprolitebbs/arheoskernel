@@ -1504,13 +1504,13 @@ uint8_t* load_png_to_buffer(const char *path, uint32_t target_w, uint32_t target
     //Если res != 0 (ядро вернуло ошибку, файла нет на диске), выходим
     if (res != 0)
     {
-        return false;
+        return 0;    //NULL (false — тип _Bool, в указатель не конвертируется)
     }
     //Проверяем поле attributes согласно флагам из ustd.h
     //Если это папка (FS_ATTR_DIRECTORY), то для fileexists это false
     if ((st.attributes & FS_ATTR_DIRECTORY) == FS_ATTR_DIRECTORY)
     {
-        return false;
+        return 0;
     }
 
     loading_struct->start_loading_phase(0,st.size);

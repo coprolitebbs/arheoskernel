@@ -94,7 +94,7 @@ FLAT_BINS := $(BIN)/hello.bin $(BIN)/vfs_test.bin $(BIN)/ucat.bin \
              $(BIN)/kb_check.bin $(BIN)/allocram.bin \
              $(BIN)/chorus.bin $(BIN)/halt.bin $(BIN)/cat.bin $(BIN)/ls.bin \
              $(BIN)/free.bin $(BIN)/touch.bin $(BIN)/rm.bin $(BIN)/mkdir.bin \
-             $(BIN)/rmdir.bin $(BIN)/setbg.bin $(BIN)/beep.bin
+             $(BIN)/rmdir.bin $(BIN)/setbg.bin $(BIN)/beep.bin $(BIN)/sine.bin
 
 # User-space ELF
 USER_ELFS := $(BIN)/arr_test.elf $(BIN)/sc_test.elf $(BIN)/sekhmet.elf \
@@ -312,6 +312,11 @@ $(BIN)/u_std_elf.o: userspace/lib/ustd.c | $(BIN)
 $(BIN)/u_udrv.o: userspace/lib/udrv.c | $(BIN)
 	$(CC) $(USER_CCFLAGS) -c $< -o $@
 
+$(BIN)/u_uaudio.o: userspace/lib/uaudio.c | $(BIN)
+	$(CC) $(USER_CCFLAGS) -c $< -o $@
+$(BIN)/u_uaudio_elf.o: userspace/lib/uaudio.c | $(BIN)
+	$(CC) $(USER_CCFLAGS_ELF) -c $< -o $@
+
 $(BIN)/u_memory.o: userspace/lib/umemory.c | $(BIN)
 	$(CC) $(USER_CCFLAGS) -c $< -o $@
 $(BIN)/u_memory_elf.o: userspace/lib/umemory.c | $(BIN)
@@ -390,6 +395,11 @@ $(BIN)/u_free.o: $(SPROCS)/free/free.c | $(BIN)
 $(BIN)/u_beep.o: userspace/examples/beep/beep.c | $(BIN)
 	$(CC) $(USER_CCFLAGS) -c $< -o $@
 
+$(BIN)/u_sine.o: userspace/examples/sine/sine.c | $(BIN)
+	$(CC) $(USER_CCFLAGS) -c $< -o $@
+$(BIN)/u_sine_elf.o: userspace/examples/sine/sine.c | $(BIN)
+	$(CC) $(USER_CCFLAGS_ELF) -c $< -o $@
+
 $(BIN)/u_touch.o: $(SPROCS)/touch/touch.c | $(BIN)
 	$(CC) $(USER_CCFLAGS) -c "$<" -o "$@"
 
@@ -463,6 +473,10 @@ $(BIN)/free.bin: $(BIN)/u_std.o $(BIN)/u_memory.o $(BIN)/u_free.o
 	$(FLATBIN_LD) $^ -o $@
 $(BIN)/beep.bin: $(BIN)/u_std.o $(BIN)/u_udrv.o $(BIN)/u_beep.o
 	$(FLATBIN_LD) $^ -o $@
+$(BIN)/sine.bin: $(BIN)/u_std.o $(BIN)/u_udrv.o $(BIN)/u_uaudio.o $(BIN)/u_sine.o
+	$(FLATBIN_LD) $^ -o $@
+$(BIN)/sine.elf: $(BIN)/u_std_elf.o $(BIN)/u_udrv_elf.o $(BIN)/u_uaudio_elf.o $(BIN)/u_sine_elf.o
+	$(LD) $(USER_LDFLAGS_ELF) $^ -o $@
 $(BIN)/touch.bin: $(BIN)/u_std.o $(BIN)/u_touch.o
 	$(FLATBIN_LD) $^ -o $@
 $(BIN)/rm.bin: $(BIN)/u_std.o $(BIN)/u_rm.o
@@ -529,6 +543,7 @@ define create_fat_image
 	mcopy -i "$1" $(BIN)/chorus.bin ::/BIN/; \
 	mcopy -i "$1" $(BIN)/cat.bin ::/BIN/; \
 	mcopy -i "$1" $(BIN)/beep.bin ::/BIN/BEEP.BIN; \
+	if [ "$2" -eq 1440 ]; then mcopy -i "$1" $(BIN)/sine.bin ::/BIN/SINE.BIN; fi; \
 	mcopy -i "$1" $(BIN)/ls.bin ::/BIN/; \
 	mcopy -i "$1" $(BIN)/free.bin ::/BIN/; \
 	mcopy -i "$1" $(BIN)/touch.bin ::/BIN/; \

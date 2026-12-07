@@ -505,6 +505,7 @@ static int ac97_dma_init(void)
     c->ring_bytes = ring_bytes();
     c->buf_bytes  = buf_bytes();
     c->nbufs      = AC97_NBUF;
+    c->features   = SND_FEAT_DMA_RING | SND_FEAT_PLAYBACK | SND_FEAT_MIXER;
     c->state      = AC97_ST_STOPPED;
 
     //BDL — внутри control-страницы (offset 0x100), кольцо семплов — со
@@ -796,6 +797,97 @@ static int ac97_ioctl(void *user_priv, uint32_t op, void *uarg, uint32_t uarg_si
         }
         return 0;
 
+    //---------------- универсальные звуковые op-коды (SND_UOP_*) -------
+    //Общий контракт для всех DESCR_SOUND_DRIVER (см. uaudio.h); будущий
+    //SB16-драйвер реализует тот же набор, программы uaudio-lib не меняются.
+
+    case SND_UOP_GET_INFO:                  //arg = snd_uctl_t* (снимок)
+        if (!uarg || uarg_size < sizeof(snd_uctl_t)) return DRV_ERR_BADARG;
+        if (!c) return DRV_ERR_STATE;       //нет shared-блока: сначала GET_SHARED
+        {
+            snd_uctl_t *o = (snd_uctl_t *)uarg;
+            for (uint32_t i = 0; i < sizeof(snd_uctl_t) / 4; i++)
+                ((uint32_t *)o)[i] = ((const volatile uint32_t *)c)[i];
+        }
+        return 0;
+
+    case SND_UOP_GET_HW:                    //arg = snd_pcm_hw_info_t*
+        if (!uarg || uarg_size < sizeof(snd_pcm_hw_info_t)) return DRV_ERR_BADARG;
+        *(snd_pcm_hw_info_t *)uarg = ac97_hw_info;
+        return 0;
+
+    case SND_UOP_SET_PARAMS:
+        if (!busy_acquire()) return DRV_ERR_BUSY;
+        {
+            int rc = ac97_do_set_params((snd_uparams_t *)uarg);
+            busy_release();
+            return rc;
+        }
+
+    case SND_UOP_PREPARE:
+        if (!busy_acquire()) return DRV_ERR_BUSY;
+        {
+            int rc = ac97_do_prepare();
+            busy_release();
+            return rc;
+        }
+
+    case SND_UOP_START:
+        if (!busy_acquire()) return DRV_ERR_BUSY;
+        {
+            int rc = ac97_do_start();
+            busy_release();
+            return rc;
+        }
+
+    case SND_UOP_STOP:
+        if (!busy_acquire()) return DRV_ERR_BUSY;
+        {
+            int rc = ac97_do_stop();
+            busy_release();
+            return rc;
+        }
+
+    case SND_UOP_SET_VOLUME:
+        if (!busy_acquire()) return DRV_ERR_BUSY;
+        {
+            int rc = ac97_do_set_volume((snd_uvolume_t *)uarg);
+            busy_release();
+            return rc;
+        }
+
+    case SND_UOP_GET_VOLUME:
+        if (!busy_acquire()) return DRV_ERR_BUSY;
+        {
+            int rc = ac97_do_get_volume((snd_uvolume_t *)uarg);
+            busy_release();
+            return rc;
+        }
+
+    case SND_UOP_SET_MUTE:
+        if (!busy_acquire()) return DRV_ERR_BUSY;
+        {
+            snd_umute_t *p = (snd_umute_t *)uarg;
+            int rc = p && uarg_size >= sizeof(snd_umute_t)
+                     ? ac97_do_set_mute(p->channel, (int)p->mute)
+                     : DRV_ERR_BADARG;
+            busy_release();
+            return rc;
+        }
+
+    case SND_UOP_GET_MUTE:
+        if (!busy_acquire()) return DRV_ERR_BUSY;
+        {
+            snd_umute_t *p = (snd_umute_t *)uarg;
+            int rc = p && uarg_size >= sizeof(snd_umute_t)
+                     ? ac97_do_get_mute(p->channel, (int *)&p->mute)
+                     : DRV_ERR_BADARG;
+            busy_release();
+            return rc;
+        }
+
+    //---------------- приватный op-код (база 0x110) --------------------
+
     case AC97_OP_GET_INFO:
         if (!uarg || uarg_size < sizeof(ac97_info_t)) return DRV_ERR_BADARG;
         {
@@ -812,74 +904,6 @@ static int ac97_ioctl(void *user_priv, uint32_t op, void *uarg, uint32_t uarg_si
             i->pci_bdf    = st.pci_bdf;
         }
         return 0;
-
-    case AC97_OP_SET_PARAMS:
-        if (!busy_acquire()) return DRV_ERR_BUSY;
-        {
-            int rc = ac97_do_set_params((ac97_params_t *)uarg);
-            busy_release();
-            return rc;
-        }
-
-    case AC97_OP_PREPARE:
-        if (!busy_acquire()) return DRV_ERR_BUSY;
-        {
-            int rc = ac97_do_prepare();
-            busy_release();
-            return rc;
-        }
-
-    case AC97_OP_START:
-        if (!busy_acquire()) return DRV_ERR_BUSY;
-        {
-            int rc = ac97_do_start();
-            busy_release();
-            return rc;
-        }
-
-    case AC97_OP_STOP:
-        if (!busy_acquire()) return DRV_ERR_BUSY;
-        {
-            int rc = ac97_do_stop();
-            busy_release();
-            return rc;
-        }
-
-    case AC97_OP_SET_VOLUME:
-        if (!busy_acquire()) return DRV_ERR_BUSY;
-        {
-            int rc = ac97_do_set_volume((ac97_volume_t *)uarg);
-            busy_release();
-            return rc;
-        }
-
-    case AC97_OP_GET_VOLUME:
-        if (!busy_acquire()) return DRV_ERR_BUSY;
-        {
-            int rc = ac97_do_get_volume((ac97_volume_t *)uarg);
-            busy_release();
-            return rc;
-        }
-
-    case 0x108: //AC97_OP_SET_MUTE (не вынесен в ac97_user.h — микшер snd-layer)
-        if (!busy_acquire()) return DRV_ERR_BUSY;
-        {
-            uint32_t *p = (uint32_t *)uarg;
-            int rc = p && uarg_size >= 8 ? ac97_do_set_mute(p[0], (int)p[1])
-                                         : DRV_ERR_BADARG;
-            busy_release();
-            return rc;
-        }
-
-    case 0x109: //AC97_OP_GET_MUTE
-        if (!busy_acquire()) return DRV_ERR_BUSY;
-        {
-            uint32_t *p = (uint32_t *)uarg;
-            int rc = p && uarg_size >= 8 ? ac97_do_get_mute(p[0], (int *)&p[1])
-                                         : DRV_ERR_BADARG;
-            busy_release();
-            return rc;
-        }
 
     default:
         return DRV_ERR_BADARG;

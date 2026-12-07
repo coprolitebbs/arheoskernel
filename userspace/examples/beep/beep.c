@@ -20,7 +20,10 @@
 //Демонстрирует всю схему: системных вызовов в горячем цикле НЕТ.
 //  1. drv_open("ac97")                    — один syscall SYS_DRV_OPEN;
 //  2. drv_ioctl(GET_SHARED)               — один syscall, раздается общая память;
-//  3. старт/стоп — по одному syscall AC97_OP_START/AC97_OP_STOP;
+//  3. старт/стоп — по одному syscall SND_UOP_START/SND_UOP_STOP
+//     (универсальные звуковые op-коды, одинаковые у всех звуковых
+//     драйверов; AC97-специфичный AC97_OP_GET_INFO использует только
+//     для карточки кодека);
 //  4. само воспроизведение: Ring 3 пишет семплы прямо в shared-кольцо и
 //     двигает ctl->sw_pos, позиция железа приходит через ctl->hw_pos,
 //     который обновляет driver timer_poll из IRQ0.
@@ -103,15 +106,15 @@ int main(int argc, char *argv[])
              map.user_va, map.size, ctl->ring_bytes, ctl->buf_bytes, ctl->nbufs);
 
     //Параметры: 48 кГц стерео S16_LE (значения по умолчанию драйвера)
-    ac97_params_t prm;
+    snd_uparams_t prm;
     prm.rate = 48000; prm.channels = 2; prm.format = SND_FMT_S16_LE;
-    if (drv_ioctl(h, AC97_OP_SET_PARAMS, &prm, sizeof(prm)) != 0)
+    if (drv_ioctl(h, SND_UOP_SET_PARAMS, &prm, sizeof(prm)) != 0)
     {
         u_printf(16, 296, 0x00FF4040, "beep: SET_PARAMS failed");
         drv_close(h);
         return 1;
     }
-    if (drv_ioctl(h, AC97_OP_PREPARE, 0, 0) != 0)
+    if (drv_ioctl(h, SND_UOP_PREPARE, 0, 0) != 0)
     {
         u_printf(16, 296, 0x00FF4040, "beep: PREPARE failed");
         drv_close(h);
@@ -135,7 +138,7 @@ int main(int argc, char *argv[])
     }
     ctl->sw_pos = sw;
 
-    if (drv_ioctl(h, AC97_OP_START, 0, 0) != 0)
+    if (drv_ioctl(h, SND_UOP_START, 0, 0) != 0)
     {
         u_printf(16, 296, 0x00FF4040, "beep: START failed");
         drv_close(h);
@@ -185,7 +188,7 @@ int main(int argc, char *argv[])
         yield();
     }
 
-    drv_ioctl(h, AC97_OP_STOP, 0, 0);
+    drv_ioctl(h, SND_UOP_STOP, 0, 0);
     u_printf(16, 328, 0x0000FF00,
              "beep: done. underruns=%d overruns=%d", ctl->underruns, ctl->overruns);
 

@@ -16,14 +16,25 @@
  */
 
 
-//sound_layer.c — реализация высокоуровневого слоя звука (Ring 0)
-//API описан в drivers/include_drivers/kernel_sound_layer.h
-
-//Здесь только реестр snd_driver_t с автопереключением по priority,
-//кэш параметров потоков и проходные snd_*-функции.
-//Фолбэка-драйвера (как fbdrv у графики) пока еще нет, пока ни один звуковой драйвер не загружен,
-//все snd_*-функции честно возвращают SND_ERR_NODEV
-
+//sound_layer.c — реестр звуковых драйверов (Ring 0)
+//ABI драйверов описан в drivers/include_drivers/driver_sound_layer.h
+//
+//Единственные обязанности слоя:
+//  1. реестр snd_driver_t с внедрением ядерного рантайма (kmalloc/yield/
+//     DMA-память/printf) и автопереключением активного драйвера по priority;
+//  2. публикация активного драйвера в реестре менеджера drv_user.c под
+//     алиасом "sound" — Ring 3 подключается через drv_open("sound"),
+//     не зная, какое железо под ним (AC97, SB16, ...). Драйверы, не
+//     отдающие user_api, в Ring 3 не попадают.
+//
+//Проходных snd_pcm_*/snd_mixer_* функций в слое больше нет: под ioctl-
+//моделью (drv_user.c) ядро не является клиентом звука, а Ring 3 работает
+//с драйвером напрямую через универсальные SND_UOP_* (см. userspace/
+//include/uaudio.h). Операции pcm/mixer в snd_driver_t остаются как
+//ядро-ABI на будущее (kernel-side потребители — kconsole-тесты и т.п.).
+//Фолбэка-драйвера (как fbdrv у графики) пока нет: пока ни один звуковой
+//драйвер не загружен, алиас "sound" не существует и drv_open("sound")
+//честно возвращает DRV_ERR_NOTFOUND.
 
 #include <stdint.h>
 #include <stddef.h>
@@ -47,10 +58,6 @@ static uint32_t snd_driver_count = 0;
 static snd_driver_t *snd_active = 0;
 static int snd_initialized = 0;
 
-//Кэш параметров открытых потоков (заполняется snd_pcm_set_params)
-static snd_pcm_params_t snd_cur_params[SND_STREAM_COUNT];
-static uint8_t snd_stream_open[SND_STREAM_COUNT];
-
 //Тики ядра (PIT 100 Гц) для драйверов — как kernel_get_ticks в usb-api
 static uint32_t snd_layer_get_ticks(void)
 {
@@ -71,11 +78,24 @@ static void snd_inject_runtime(snd_driver_t *drv)
     if (!drv->printf_ptr)    drv->printf_ptr    = kprintf;
 }
 
+//Публикация активного драйвера под алиасом "sound" в реестре менеджера.
+//Повторная регистрация того же имени обновляет запись (drv_user.c),
+//поэтому смена активного драйвера просто переопределяет алиас.
+//Драйвер без user_api алиас снимает: универсального Ring 3-интерфейса нет.
+static void sound_layer_publish_active(void)
+{
+    if (snd_active && snd_active->user_api)
+        drv_user_register(SND_ACTIVE_NAME, DESCR_SOUND_DRIVER, snd_active->user_api);
+    else
+        drv_user_unregister(SND_ACTIVE_NAME);
+}
+
 //реестр драйверов
 
 int sound_layer_register_driver(snd_driver_t *drv)
 {
-    if (!drv || (!drv->pcm && !drv->mixer)) return SND_ERR_BADARG;
+    //драйвер без pcm/mixer допустим, если отдаёт Ring 3 интерфейс
+    if (!drv || (!drv->pcm && !drv->mixer && !drv->user_api)) return SND_ERR_BADARG;
     if (drv->version != SND_LAYER_ABI_VERSION)
     {
         if (drv->printf_ptr)
@@ -91,14 +111,18 @@ int sound_layer_register_driver(snd_driver_t *drv)
     snd_registry[snd_driver_count++] = drv;
 
     //Драйвер с пользовательским ioctl-интерфейсом появляется в реестре
-    //менеджера драйверов (drv_user.c): Ring 3 открывает его через
-    //SYS_DRV_OPEN(drv->name) и работает через SYS_DRV_IOCTL / shared-память
+    //менеджера драйверов (drv_user.c) под своим именем: Ring 3 может
+    //открыть конкретное железо через SYS_DRV_OPEN(drv->name)
     if (drv->user_api)
         drv_user_register(drv->name, DESCR_SOUND_DRIVER, drv->user_api);
 
-    //автопереключение: нет активного или новый не менее приоритетный
+    //автопереключение: нет активного или новый не менее приоритетный —
+    //заодно переопределяем алиас "sound"
     if (!snd_active || drv->priority >= snd_active->priority)
+    {
         snd_active = drv;
+        sound_layer_publish_active();
+    }
     return SND_OK;
 }
 
@@ -116,8 +140,9 @@ int sound_layer_unregister_driver(const char *name)
             for (uint32_t k = 0; k < snd_driver_count; k++)
                 if (!snd_active || snd_registry[k]->priority > snd_active->priority)
                     snd_active = snd_registry[k];
-            //и из реестра Ring 3 тоже
+            //и из реестра Ring 3 тоже (имя + алиас активного)
             drv_user_unregister(name);
+            sound_layer_publish_active();
             return SND_OK;
         }
     }
@@ -131,6 +156,7 @@ int sound_layer_activate_driver(const char *name)
         if (strcmp(snd_registry[i]->name, name) == 0)
         {
             snd_active = snd_registry[i];
+            sound_layer_publish_active();
             return SND_OK;
         }
     }
@@ -152,253 +178,6 @@ void init_sound_layer(void)
 {
     if (snd_initialized) return;
     snd_initialized = 1;
-    memset(snd_cur_params, 0, sizeof(snd_cur_params));
-    memset(snd_stream_open, 0, sizeof(snd_stream_open));
-    //Звуковых fallback-драйверов в ядре нет; когда ни один драйвер не зарегистрирован, snd_* функции возвращают SND_ERR_NODEV
-}
-
-//PCM
-
-int snd_pcm_open(uint32_t stream)
-{
-    if (stream >= SND_STREAM_COUNT) return SND_ERR_BADARG;
-    if (!snd_active || !snd_active->pcm || !snd_active->pcm->open)
-        return SND_ERR_NODEV;
-    int rc = snd_active->pcm->open(snd_active->priv, stream);
-    if (rc == SND_OK)
-    {
-        snd_stream_open[stream] = 1;
-        memset(&snd_cur_params[stream], 0, sizeof(snd_pcm_params_t));
-    }
-    return rc;
-}
-
-int snd_pcm_close(uint32_t stream)
-{
-    if (stream >= SND_STREAM_COUNT) return SND_ERR_BADARG;
-    if (!snd_active || !snd_active->pcm || !snd_active->pcm->close)
-        return SND_ERR_NODEV;
-    if (!snd_stream_open[stream]) return SND_ERR_NOTOPEN;
-    int rc = snd_active->pcm->close(snd_active->priv, stream);
-    snd_stream_open[stream] = 0;
-    memset(&snd_cur_params[stream], 0, sizeof(snd_pcm_params_t));
-    return rc;
-}
-
-int snd_pcm_get_hw_info(uint32_t stream, snd_pcm_hw_info_t *out)
-{
-    if (stream >= SND_STREAM_COUNT) return SND_ERR_BADARG;
-    if (!out) return SND_ERR_BADARG;
-    if (!snd_active || !snd_active->pcm) return SND_ERR_NODEV;
-    if (!snd_active->pcm->get_hw_info) return SND_ERR_UNSUPPORTED;
-    const snd_pcm_hw_info_t *hi = snd_active->pcm->get_hw_info(snd_active->priv, stream);
-    if (!hi) return SND_ERR_UNSUPPORTED;
-    *out = *hi;
-    return SND_OK;
-}
-
-//Частота -> бит SND_RATE_* (для дискретных списков)
-static uint32_t snd_rate_bit(uint32_t rate)
-{
-    switch (rate)
-    {
-    case 5512:
-        return SND_RATE_5512;
-    case 8000:
-        return SND_RATE_8000;
-    case 11025:
-        return SND_RATE_11025;
-    case 16000:
-        return SND_RATE_16000;
-    case 22050:
-        return SND_RATE_22050;
-    case 32000:
-        return SND_RATE_32000;
-    case 44100:
-        return SND_RATE_44100;
-    case 48000:
-        return SND_RATE_48000;
-    case 64000:
-        return SND_RATE_64000;
-    case 88200:
-        return SND_RATE_88200;
-    case 96000:
-        return SND_RATE_96000;
-    case 176400:
-        return SND_RATE_176400;
-    case 192000:
-        return SND_RATE_192000;
-    default:
-        return 0;
-    }
-}
-
-int snd_pcm_set_params(uint32_t stream, const snd_pcm_params_t *params)
-{
-    if (stream >= SND_STREAM_COUNT || !params) return SND_ERR_BADARG;
-    if (!snd_active || !snd_active->pcm) return SND_ERR_NODEV;
-    if (!snd_stream_open[stream]) return SND_ERR_NOTOPEN;
-    if (!snd_active->pcm->hw_params) return SND_ERR_UNSUPPORTED;
-
-    //Предварительная валидация по hw_info, если драйвер её отдаёт
-    if (snd_active->pcm->get_hw_info)
-    {
-        const snd_pcm_hw_info_t *hi =
-            snd_active->pcm->get_hw_info(snd_active->priv, stream);
-        if (hi)
-        {
-            if (!(hi->formats & params->format)) return SND_ERR_BADFORMAT;
-            if (params->channels < hi->channels_min ||
-                    params->channels > hi->channels_max) return SND_ERR_BADARG;
-            if (hi->rates_mask & SND_RATE_CONT)
-            {
-                if (params->rate < hi->rate_min || params->rate > hi->rate_max)
-                    return SND_ERR_BADFORMAT;
-            }
-            else if (hi->rates_mask && !(hi->rates_mask & snd_rate_bit(params->rate)))
-            {
-                return SND_ERR_BADFORMAT;
-            }
-            if (hi->period_min && params->period_size &&
-                    params->period_size < hi->period_min) return SND_ERR_BADARG;
-            if (hi->period_max && params->period_size &&
-                    params->period_size > hi->period_max) return SND_ERR_BADARG;
-            if (hi->buffer_min && params->buffer_size &&
-                    params->buffer_size < hi->buffer_min) return SND_ERR_BADARG;
-            if (hi->buffer_max && params->buffer_size &&
-                    params->buffer_size > hi->buffer_max) return SND_ERR_BADARG;
-        }
-    }
-
-    int rc = snd_active->pcm->hw_params(snd_active->priv, stream, params);
-    if (rc == SND_OK) snd_cur_params[stream] = *params;
-    return rc;
-}
-
-int snd_pcm_get_params(uint32_t stream, snd_pcm_params_t *out)
-{
-    if (stream >= SND_STREAM_COUNT || !out) return SND_ERR_BADARG;
-    if (!snd_stream_open[stream]) return SND_ERR_NOTOPEN;
-    *out = snd_cur_params[stream];
-    return SND_OK;
-}
-
-int snd_pcm_prepare(uint32_t stream)
-{
-    if (stream >= SND_STREAM_COUNT) return SND_ERR_BADARG;
-    if (!snd_active || !snd_active->pcm || !snd_active->pcm->prepare)
-        return SND_ERR_NODEV;
-    if (!snd_stream_open[stream]) return SND_ERR_NOTOPEN;
-    return snd_active->pcm->prepare(snd_active->priv, stream);
-}
-
-int snd_pcm_start(uint32_t stream)
-{
-    if (stream >= SND_STREAM_COUNT) return SND_ERR_BADARG;
-    if (!snd_active || !snd_active->pcm || !snd_active->pcm->trigger)
-        return SND_ERR_NODEV;
-    if (!snd_stream_open[stream]) return SND_ERR_NOTOPEN;
-    return snd_active->pcm->trigger(snd_active->priv, stream, SND_TRIGGER_START);
-}
-
-int snd_pcm_stop(uint32_t stream)
-{
-    if (stream >= SND_STREAM_COUNT) return SND_ERR_BADARG;
-    if (!snd_active || !snd_active->pcm || !snd_active->pcm->trigger)
-        return SND_ERR_NODEV;
-    if (!snd_stream_open[stream]) return SND_ERR_NOTOPEN;
-    return snd_active->pcm->trigger(snd_active->priv, stream, SND_TRIGGER_STOP);
-}
-
-int snd_pcm_pause(uint32_t stream, int on)
-{
-    if (stream >= SND_STREAM_COUNT) return SND_ERR_BADARG;
-    if (!snd_active || !snd_active->pcm || !snd_active->pcm->trigger)
-        return SND_ERR_NODEV;
-    if (!snd_stream_open[stream]) return SND_ERR_NOTOPEN;
-    return snd_active->pcm->trigger(snd_active->priv, stream,
-                                    on ? SND_TRIGGER_PAUSE : SND_TRIGGER_RESUME);
-}
-
-int snd_pcm_is_open(uint32_t stream)
-{
-    if (stream >= SND_STREAM_COUNT) return 0;
-    return snd_stream_open[stream];
-}
-
-uint32_t snd_pcm_pointer(uint32_t stream)
-{
-    if (stream >= SND_STREAM_COUNT) return 0xFFFFFFFFu;
-    if (!snd_active || !snd_active->pcm || !snd_active->pcm->pointer)
-        return 0xFFFFFFFFu;
-    if (!snd_stream_open[stream]) return 0xFFFFFFFFu;
-    return snd_active->pcm->pointer(snd_active->priv, stream);
-}
-
-int snd_pcm_write(uint32_t stream, const void *buf, uint32_t bytes)
-{
-    if (stream >= SND_STREAM_COUNT) return SND_ERR_BADARG;
-    if (!snd_active || !snd_active->pcm || !snd_active->pcm->transfer)
-        return SND_ERR_UNSUPPORTED;
-    if (!snd_stream_open[stream]) return SND_ERR_NOTOPEN;
-    if (!buf || bytes == 0) return SND_ERR_BADARG;
-    return snd_active->pcm->transfer(snd_active->priv, stream, buf, bytes);
-}
-
-int snd_pcm_read(uint32_t stream, void *buf, uint32_t bytes)
-{
-    if (stream >= SND_STREAM_COUNT) return SND_ERR_BADARG;
-    if (!snd_active || !snd_active->pcm || !snd_active->pcm->transfer)
-        return SND_ERR_UNSUPPORTED;
-    if (!snd_stream_open[stream]) return SND_ERR_NOTOPEN;
-    if (!buf || bytes == 0) return SND_ERR_BADARG;
-    //capture через тот же transfer: направление знает драйвер
-    return snd_active->pcm->transfer(snd_active->priv, stream, buf, bytes);
-}
-
-//Микшер
-
-uint32_t snd_mixer_get_channels(void)
-{
-    if (!snd_active || !snd_active->mixer || !snd_active->mixer->get_channels)
-        return 0;
-    return snd_active->mixer->get_channels(snd_active->priv);
-}
-
-int snd_mixer_set_volume(uint32_t channel, uint8_t left, uint8_t right)
-{
-    if (!snd_active || !snd_active->mixer || !snd_active->mixer->set_volume)
-        return SND_ERR_NODEV;
-    if (left > 100 || right > 100) return SND_ERR_BADARG;
-    return snd_active->mixer->set_volume(snd_active->priv, channel, left, right);
-}
-
-int snd_mixer_get_volume(uint32_t channel, uint8_t *left, uint8_t *right)
-{
-    if (!snd_active || !snd_active->mixer || !snd_active->mixer->get_volume)
-        return SND_ERR_NODEV;
-    if (!left || !right) return SND_ERR_BADARG;
-    return snd_active->mixer->get_volume(snd_active->priv, channel, left, right);
-}
-
-int snd_mixer_set_mute(uint32_t channel, int mute)
-{
-    if (!snd_active || !snd_active->mixer || !snd_active->mixer->set_mute)
-        return SND_ERR_NODEV;
-    return snd_active->mixer->set_mute(snd_active->priv, channel, mute);
-}
-
-int snd_mixer_get_mute(uint32_t channel, int *mute)
-{
-    if (!snd_active || !snd_active->mixer || !snd_active->mixer->get_mute)
-        return SND_ERR_NODEV;
-    if (!mute) return SND_ERR_BADARG;
-    return snd_active->mixer->get_mute(snd_active->priv, channel, mute);
-}
-
-int snd_mixer_set_rec_source(uint32_t channel)
-{
-    if (!snd_active || !snd_active->mixer || !snd_active->mixer->set_rec_source)
-        return SND_ERR_NODEV;
-    return snd_active->mixer->set_rec_source(snd_active->priv, channel);
+    //Звуковых fallback-драйверов в ядре нет; пока драйвер не зарегистрирован,
+    //алиас "sound" не существует и drv_open("sound") вернёт DRV_ERR_NOTFOUND
 }
