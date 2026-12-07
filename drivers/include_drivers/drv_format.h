@@ -70,6 +70,95 @@
 #define MPST_NO_F3       6    //нет ACK на 0xF3 (частота) или на байт-параметр
 #define MPST_NO_F4       7    //нет ACK на 0xF4 (enable reporting)
 
+// ======================= Пользовательский ioctl-интерфейс драйверов =======================
+//
+//Мотивация: системных вызовов уже много, и плодить по SYS_XXX_* на каждую
+//операцию каждого драйвера — путь к комбинаторному взрыву. Вместо этого:
+//  - ядро ведет реестр загруженных драйверов по именам ("ac97", "usb", ...);
+//  - Ring 3 получает ХЭНДЛ драйвера одним системным вызовом SYS_DRV_OPEN
+//    и дальше работает с ним через единый SYS_DRV_IOCTL (op + указатель
+//    на аргумент), не требуя новых syscall-номеров под каждый драйвер;
+//  - драйвер по желанию отдаёт Ring 3 СВОЮ shared-память через
+//    DRV_IOCTL_GET_SHARED: менеджер отображает её в адресное пространство
+//    задачи, и программа получает «адрес структуры для работы с драйвером»,
+//    с которой дальше работает сама (например, кольцевой буфер AC97 с
+//    позициями sw_pos/hw_pos) — без системных вызовов в горячем цикле;
+//  - вызовы, которые должны отрабатывать по таймеру, остаются за ядром:
+//    драйвер заполняет timer_poll в drv_user_api_t, и ядро зовёт его из
+//    IRQ0 (PIT 100 Гц). Контракт timer_poll: короткая неблокирующая работа,
+//    никакого yield()/schedule() — функция крутится в контексте прерывания.
+//
+//ioctl-обработчик, наоборот, выполняется в контексте вызвавшей задачи
+//(её CR3): он может спать через yield_ptr, ждать устройство и т.д.
+
+#define DRV_USER_ABI_VERSION 1
+
+//флаги drv_user_api_t.flags / capabilities драйвера
+#define DRV_UF_IOCTL    0x01   //есть ioctl-обработчик
+#define DRV_UF_MMAP     0x02   //есть shared-память (DRV_IOCTL_GET_SHARED)
+#define DRV_UF_TIMER    0x04   //есть timer_poll (таймерный опрос ядра)
+
+//Общие op-коды (номера 0..255 заняты менеджером; драйверы используют
+//свои op-коды с базы 0x100, см. например ac97_user.h)
+#define DRV_IOCTL_GET_INFO    1  //arg = drv_info_t* (out) — карточка драйвера
+#define DRV_IOCTL_GET_SHARED  2  //arg = drv_shared_map_t* — отобразить shared-память
+                                 //драйвера в задачу (требует DRV_UF_MMAP)
+
+//Ошибки менеджера драйверов (возвращаются Ring 3 через eax)
+#define DRV_ERR_GENERIC     (-1)
+#define DRV_ERR_NOTFOUND    (-2)   //драйвера с таким именем нет в реестре
+#define DRV_ERR_BADHANDLE   (-3)   //хэндл не открыт или уже закрыт
+#define DRV_ERR_NOIF        (-4)   //у драйвера нет Ring-3 интерфейса (user_api = NULL)
+#define DRV_ERR_BADARG      (-5)   //плохой указатель/размер/op
+#define DRV_ERR_BUSY        (-6)
+#define DRV_ERR_NOMEM       (-7)
+#define DRV_ERR_UNSUPPORTED (-8)
+#define DRV_ERR_STATE       (-9)   //операция недопустима в текущем состоянии
+
+//флаги drv_shared_map_t.flags
+#define DRV_SHARED_UC       0x01   //отобразить uncached (PCD|PWT) — для DMA-памяти
+
+//Карточка драйвера (DRV_IOCTL_GET_INFO)
+typedef struct drv_info
+{
+    uint32_t abi_version;       //= DRV_USER_ABI_VERSION
+    char     name[24];          //имя в реестре ("ac97", "usb", ...)
+    char     longname[48];      //человекочитаемое описание
+    uint8_t  type;              //DESCR_* из этого файла
+    uint32_t flags;             //DRV_UF_*
+} drv_info_t;
+
+//Запрос/результат DRV_IOCTL_GET_SHARED.
+//Драйвер заполняет phys/size/flags, менеджер после успешного маппинга
+//записывает user_va в эту же структуру (в адресном пространстве задачи).
+typedef struct drv_shared_map
+{
+    uint32_t phys;              //[драйвер] физический адрес shared-блока
+    uint32_t size;              //[драйвер] размер в байтах (кратно 4096)
+    uint32_t flags;             //[драйвер] DRV_SHARED_*
+    void    *user_va;           //[менеджер] -> VA в адресном пространстве задачи
+} drv_shared_map_t;
+
+typedef struct drv_user_api
+{
+    uint32_t version;           //= DRV_USER_ABI_VERSION
+    uint32_t flags;             //DRV_UF_*
+    void    *user_priv;         //контекст драйвера для callbacks ниже
+
+    //ioctl-диспетчер: выполняется в контексте задачи (её CR3), может
+    //спать/ждать. uarg — указатель Ring 3 (менеджер проверяет, что он
+    //лежит в диапазоне адресного пространства задачи); драйвер сам
+    //проверяет размер/содержимое под свои op-коды. Возврат: 0 или
+    //отрицательный код (свои ошибки или DRV_ERR_*).
+    int (*ioctl)(void *user_priv, uint32_t op, void *uarg, uint32_t uarg_size);
+
+    //Таймерный опрос ядра из IRQ0 (PIT 100 Гц). Обязателен только
+    //короткий неблокирующий код: чтение регистров устройства, обновление
+    //позиций, разгон DMA — никаких yield()/schedule()/долгих ожиданий.
+    //NULL — драйвер не нуждается в таймерном опросе.
+    void (*timer_poll)(void *user_priv);
+} drv_user_api_t;
+
 
 
 //Типы устройств-провайдеров в реестре драйвера мыши

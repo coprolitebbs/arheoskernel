@@ -28,6 +28,7 @@
 #include "include-kernel/task.h"
 #include "include-kernel/kernel_heap.h"
 #include "include-kernel/use_drivers.h"
+#include "include-kernel/drv_user.h"
 #include "include-kernel/kconsole.h"
 #include "include-kernel/ports_io.h"
 #include "include-kernel/kbd_translate.h"
@@ -2533,4 +2534,8 @@ void syscalls_table_init(void)
     syscalls_table[SYS_MOUSE_GET].func = &systemcall_mouse_get;
     syscalls_table[SYS_MOUSE_POLL].func = &systemcall_mouse_poll;
     syscalls_table[SYS_MOUSE_SET_POS].func = &systemcall_mouse_set_pos;
+    //Драйверный ioctl-интерфейс (менеджер drv_user.c)
+    syscalls_table[SYS_DRV_OPEN].func  = &systemcall_drv_open;
+    syscalls_table[SYS_DRV_IOCTL].func = &systemcall_drv_ioctl;
+    syscalls_table[SYS_DRV_CLOSE].func = &systemcall_drv_close;
 }

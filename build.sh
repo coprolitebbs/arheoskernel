@@ -87,6 +87,7 @@ $CC $KERNEL_CCFLAGS -Iinclude -c font_vga.c -o bin/font_vga.o
 $CC $KERNEL_CCFLAGS -Iinclude -c kpanic.c -o bin/kpanic.o
 $CC $KERNEL_CCFLAGS -Iinclude -c kload_screen.c -o bin/kload_screen.o
 $CC $KERNEL_CCFLAGS -Iinclude -c usb_registry.c -o bin/usb_registry.o
+$CC $KERNEL_CCFLAGS -Iinclude -c drv_user.c -o bin/drv_user.o
 $CC $KERNEL_CCFLAGS -Iinclude -c graphic_layer.c -o bin/graphic_layer.o
 $CC $KERNEL_CCFLAGS -Iinclude -c sound_layer.c -o bin/sound_layer.o
 $CC $KERNEL_CCFLAGS -Iinclude -c vbe_rm.c -o bin/vbe_rm.o
@@ -153,6 +154,10 @@ $CC $DRVFLAGS -fno-pie -c drivers/usb_driver/usb_ehci.c  -o bin/usb_ehci.o
 $CC $DRVFLAGS -fno-pie -c drivers/usb_driver/usb_driver.c  -o bin/usb_driver.o
 nasm -f elf32 drivers/usb_driver/usb_start.asm -o bin/usb_start.o
 
+# ac97 audio driver (Intel ICHx bus master, QEMU -device AC97)
+$CC $DRVFLAGS -fno-pie -c drivers/ac97_driver/ac97_driver.c -o bin/ac97_driver.o
+nasm -f elf32 drivers/ac97_driver/ac97_start.asm -o bin/ac97_start.o
+
 #Линковка драйверов
 $LD -m elf_i386 --no-warn-rwx-segments --emit-relocs -T drivers/userspace_driver.ld bin/fb_start.o \
 bin/fb_driver.o bin/dlib.o bin/d_font.o -o bin/fb_driver.elf
@@ -189,6 +194,9 @@ $LD -m elf_i386 --no-warn-rwx-segments --emit-relocs -T drivers/userspace_driver
 bin/usb_start.o bin/usb_core.o bin/usb_uhci.o bin/usb_msc.o bin/usb_ehci.o bin/usb_driver.o \
  bin/drv_ports_io.o bin/dlib.o -o bin/usb_driver.elf
 
+$LD -m elf_i386 --no-warn-rwx-segments --emit-relocs -T drivers/userspace_driver.ld \
+bin/ac97_start.o bin/ac97_driver.o bin/drv_ports_io.o bin/dlib.o -o bin/ac97.elf
+
 
 #Линковка ядра
 $LD -m elf_i386 -T kernel.ld -o bin/kernel.bin bin/kernel.o bin/lib.o bin/draw.o \
@@ -196,7 +204,7 @@ bin/pmm.o bin/vmm.o bin/isr.o bin/syscall.o bin/isr_asm.o bin/font_data.o bin/gd
 bin/task.o bin/debug.o bin/bootinfo.o bin/driver_elf.o bin/use_drivers.o bin/kernel_heap.o \
 bin/comdebug.o bin/ports_io.o bin/hardware.o bin/vfs.o bin/kconsole.o bin/config.o \
 bin/kbd_translate.o bin/font.o bin/locale.o bin/font_vga.o bin/kpanic.o bin/kload_screen.o \
-bin/usb_registry.o bin/graphic_layer.o bin/sound_layer.o bin/vbe_rm.o bin/vbe_rm_blob.o
+bin/usb_registry.o bin/drv_user.o bin/graphic_layer.o bin/sound_layer.o bin/vbe_rm.o bin/vbe_rm_blob.o
 
 #Сборка отладочного ELF-файла ядра для lldb
 $LD -m elf_i386 -T kernel_elf.ld -o bin/kernel.elf bin/kernel.o bin/lib.o bin/draw.o \
@@ -204,7 +212,7 @@ bin/pmm.o bin/vmm.o bin/isr.o bin/syscall.o bin/isr_asm.o bin/font_data.o bin/gd
 bin/task.o bin/debug.o bin/bootinfo.o bin/driver_elf.o bin/use_drivers.o bin/kernel_heap.o \
 bin/comdebug.o bin/ports_io.o bin/hardware.o bin/vfs.o bin/kconsole.o bin/config.o \
 bin/kbd_translate.o bin/font.o bin/locale.o bin/font_vga.o bin/kpanic.o bin/kload_screen.o \
-bin/usb_registry.o bin/graphic_layer.o bin/sound_layer.o bin/vbe_rm.o bin/vbe_rm_blob.o
+bin/usb_registry.o bin/drv_user.o bin/graphic_layer.o bin/sound_layer.o bin/vbe_rm.o bin/vbe_rm_blob.o
 
 
 # Сборка USERSPACE
@@ -216,6 +224,9 @@ echo -e "${GREEN}=== Building userspace libraries and applications ===${NC}"
 # Си-библиотека пользовательских оберток (ustd.c)
 $CC $USER_CCFLAGS -c userspace/lib/ustd.c -o bin/u_std.o
 $CC $USER_CCFLAGS_ELF -c userspace/lib/ustd.c -o bin/u_std_elf.o
+#Библиотека драйверного ioctl-интерфейса (SYS_DRV_*)
+$CC $USER_CCFLAGS -c userspace/lib/udrv.c -o bin/u_udrv.o
+$CC $USER_CCFLAGS_ELF -c userspace/lib/udrv.c -o bin/u_udrv_elf.o
 #Библиотека работы с памятью для пользовательских приложений
 $CC $USER_CCFLAGS -c userspace/lib/umemory.c -o bin/u_memory.o
 $CC $USER_CCFLAGS_ELF -c userspace/lib/umemory.c -o bin/u_memory_elf.o
@@ -258,6 +269,8 @@ $CC $USER_CCFLAGS_ELF -c userspace/examples/gputest/gputest.c -o bin/u_gputest.o
 #mouse test — u_mouse_elf.o не передаем в -c (там он молча игнорируется),
 #он линкуется в mtest.elf ниже
 $CC $USER_CCFLAGS_ELF -c userspace/examples/mouse_test/mtest.c -o bin/u_mtest.o
+#beep — тест ioctl-интерфейса драйверов на AC97
+$CC $USER_CCFLAGS_ELF -c userspace/examples/beep/beep.c -o bin/u_beep.o
 
 #Утилиты
 #Командный процессор sekhmet
@@ -342,6 +355,7 @@ $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_memory_elf.o bin/u_lib_elf.o bin/u_u
 $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_ugraph_elf.o bin/u_graphinfo.o -o bin/graphinfo.elf
 $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_lib_elf.o bin/u_df.o -o bin/df.elf
 $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_memory_elf.o bin/u_lib_elf.o bin/u_arcom_ui.o bin/u_arcom_core.o bin/u_arcom_ah.o bin/u_arcom_am.o -o bin/arcom.elf
+$LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_udrv_elf.o bin/u_beep.o -o bin/beep.elf
 
 #clear
 #rm -f bin/*.o
@@ -378,6 +392,7 @@ create_fat_image() {
     mcopy -i "$IMG" bin/vesa_fb.elf ::/ADRV/VESA.DRV
     mcopy -i "$IMG" bin/geodegx.elf ::/ADRV/GEODEGX.DRV
     mcopy -i "$IMG" bin/mouse_driver.elf ::/ADRV/MOUSE.DRV
+    mcopy -i "$IMG" bin/ac97.elf ::/ADRV/AC97.DRV
     #пользовательские программы
     mmd -i "$IMG" ::/USBIN
     #mcopy -i "$IMG" bin/hello.bin ::/USBIN/
@@ -385,6 +400,7 @@ create_fat_image() {
     #mcopy -i "$IMG" bin/ucat.bin ::/USBIN/
     #mcopy -i "$IMG" bin/kb_check.bin ::/USBIN/
     #mcopy -i "$IMG" bin/allocram.bin ::/USBIN/
+    #mcopy -i "$IMG" bin/beep.elf ::/USBIN/BEEP.BIN
     mmd -i "$IMG" ::/BIN
     mcopy -i "$IMG" bin/sekhmet.elf ::/BIN/
     mcopy -i "$IMG" bin/halt.bin ::/BIN/
@@ -489,6 +505,7 @@ e2cp bin/usb_driver.elf tmp_ext2.img:/adrv/usb.drv
 e2cp bin/vesa_fb.elf tmp_ext2.img:/adrv/vesa.drv
 e2cp bin/geodegx.elf tmp_ext2.img:/adrv/geodegx.drv
 e2cp bin/mouse_driver.elf tmp_ext2.img:/adrv/mouse.drv
+e2cp bin/ac97.elf tmp_ext2.img:/adrv/ac97.drv
 
 e2mkdir tmp_ext2.img:/usbin
 e2mkdir tmp_ext2.img:/bin
@@ -502,6 +519,7 @@ e2cp bin/arr_test.elf tmp_ext2.img:/usbin/arr_test.elf
 e2cp bin/sc_test.elf tmp_ext2.img:/usbin/sc_test.elf
 e2cp bin/gputest.elf tmp_ext2.img:/usbin/gputest.elf
 e2cp bin/mtest.elf tmp_ext2.img:/usbin/mtest.elf
+e2cp bin/beep.elf tmp_ext2.img:/usbin/beep.elf
 
 e2cp bin/sekhmet.elf tmp_ext2.img:/bin/sekhmet.elf
 e2cp bin/halt.bin tmp_ext2.img:/bin/halt.bin
@@ -523,6 +541,7 @@ e2cp bin/df.elf tmp_ext2.img:/bin/df.elf
 e2cp bin/arcom.elf tmp_ext2.img:/bin/arcom.elf
 e2cp bin/graphinfo.elf tmp_ext2.img:/bin/grinfo.elf
 
+
 e2mkdir tmp_ext2.img:/config
 e2mkdir tmp_ext2.img:/config/boot
 e2mkdir tmp_ext2.img:/config/sekhmet
@@ -537,8 +556,6 @@ e2cp userspace/filesystem/config/img/ewall.png tmp_ext2.img:/config/img/ewall.pn
 #e2cp userspace/filesystem/config/img/ewall.tga tmp_ext2.img:/config/img/ewall.tga
 e2cp userspace/filesystem/config/locales/en.cfg tmp_ext2.img:/config/locales/en.cfg
 e2cp userspace/filesystem/config/locales/ru.cfg tmp_ext2.img:/config/locales/ru.cfg
-
-
 
 
 # ---- Запись загрузчиков в HDD ----
@@ -563,8 +580,8 @@ echo -e "${GREEN}Все образы собраны в output/${NC}"
 
 # ---- Запуск QEMU с дискетой или hdd ----
 #qemu-system-i386 -drive file=output/fat12_720.img,format=raw,if=floppy -vga std -display cocoa -debugcon stdio -global isa-debugcon.iobase=0xe9
-qemu-system-i386 -drive file=output/fat12_1440.img,format=raw,if=floppy -vga std -display cocoa -debugcon stdio -global isa-debugcon.iobase=0xe9
-#qemu-system-i386 -drive file=output/hdd_ext2.img,format=raw,if=ide -vga std -m 1536 -display cocoa -debugcon stdio -global isa-debugcon.iobase=0xe9
+#qemu-system-i386 -drive file=output/fat12_1440.img,format=raw,if=floppy -vga std -display cocoa -debugcon stdio -global isa-debugcon.iobase=0xe9
+qemu-system-i386 -drive file=output/hdd_ext2.img,format=raw,if=ide -vga std -m 1536 -display cocoa -debugcon stdio -global isa-debugcon.iobase=0xe9
 
 
 #USB FLOPPY drive

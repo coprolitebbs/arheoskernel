@@ -37,6 +37,7 @@
 #include "include-kernel/lib.h"
 #include "include-kernel/kconsole.h"
 #include "include-kernel/use_drivers.h"
+#include "include-kernel/drv_user.h"
 
 //реестр драйверов
 #define SND_DRIVERS_MAX 8
@@ -89,6 +90,12 @@ int sound_layer_register_driver(snd_driver_t *drv)
     snd_inject_runtime(drv);
     snd_registry[snd_driver_count++] = drv;
 
+    //Драйвер с пользовательским ioctl-интерфейсом появляется в реестре
+    //менеджера драйверов (drv_user.c): Ring 3 открывает его через
+    //SYS_DRV_OPEN(drv->name) и работает через SYS_DRV_IOCTL / shared-память
+    if (drv->user_api)
+        drv_user_register(drv->name, DESCR_SOUND_DRIVER, drv->user_api);
+
     //автопереключение: нет активного или новый не менее приоритетный
     if (!snd_active || drv->priority >= snd_active->priority)
         snd_active = drv;
@@ -109,6 +116,8 @@ int sound_layer_unregister_driver(const char *name)
             for (uint32_t k = 0; k < snd_driver_count; k++)
                 if (!snd_active || snd_registry[k]->priority > snd_active->priority)
                     snd_active = snd_registry[k];
+            //и из реестра Ring 3 тоже
+            drv_user_unregister(name);
             return SND_OK;
         }
     }

@@ -43,6 +43,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
+#include "drv_format.h"   //drv_user_api_t (пользовательский ioctl-интерфейс)
 
 //---------------- ABI ----------------
 #define SND_LAYER_ABI_VERSION 1
@@ -201,6 +202,22 @@ typedef struct snd_driver
     void *(*dma_alloc_ptr)(uint32_t size, uint32_t *phys_out);
     void  (*dma_free_ptr)(void *virt, uint32_t size);
     void  (*printf_ptr)(const char *fmt, ...);   //kprintf ядра
+
+    //Пользовательский ioctl-интерфейс драйвера (drv_user_api_t из
+    //drv_format.h), NULL если драйвер не отдает Ring 3 API. При регистрации
+    //в sound_layer_register_driver() ядро заводит такой драйвер в реестре
+    //менеджера драйверов (drv_user.c) — Ring 3 открывает его через
+    //SYS_DRV_OPEN(<name>) и работает через SYS_DRV_IOCTL / DRV_IOCTL_GET_SHARED.
+    //Поле в хвосте структуры: старые драйверы, не знающие о нём,
+    //считаются не имеющими пользовательского интерфейса.
+    const drv_user_api_t *user_api;
+
+    //Диагностика детекта драйвера (заполняется в driver_main до пришивки
+    //рантайма; расшифровку печатает use_drivers.c по образцу MPST_* мыши):
+    //debug1 — код шага, на котором драйвер остановился (свои AC97_DIAG_* и
+    //т.п.), debug2 — значение-причина. У драйверов без диагностики — 0.
+    uint32_t debug1;
+    uint32_t debug2;
 } snd_driver_t;
 
 

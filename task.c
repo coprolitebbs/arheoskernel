@@ -1352,6 +1352,10 @@ static void vmm_stress_test_cross_pde(void)
     com_puts("[STRESS] passed\n");
 }
 
+//Автозапуск из boot.cfg ({main} autostart=/bin/beep.bin): строка читается
+//в kernel_init_thread до cfg_close и спавнится перед chorus/sekhmet
+static char kernel_autostart[128];
+
 void kernel_init_thread(void)
 {
     drivers_init();
@@ -1408,6 +1412,10 @@ void kernel_init_thread(void)
         {
             load_screen_add_string("Additional drv loading ok");
         }
+        //Автозапуск программы из boot.cfg: {main} autostart=/bin/beep.bin.
+        //Читаем до cfg_close, спавним ниже — до штатных chorus/sekhmet,
+        //чтобы программа успела занять звук до мониторов
+        cfg_read_string(cfg, "main", "autostart", "", kernel_autostart, sizeof(kernel_autostart));
         cfg_close(cfg);
         //Если всё загрузилось, переключим драйвер файловой системы на работу с блочным драйвером
         if (main_filesystem_fs_api->block_device_driver_enabled)
@@ -1438,6 +1446,17 @@ void kernel_init_thread(void)
 //for(;;);
     //draw_hex_dword(console_bgcolor, 20, 50);
     //task_spawn_from_file("/usbin/hello.bin", USER_VA_BASE,"-v --test-mode");
+    if (kernel_autostart[0] != '\0')
+    {
+        load_screen_add_string("Autostart: %s", kernel_autostart);
+        task_t *auto_task = task_spawn_from_file(kernel_autostart, USER_VA_BASE, NULL);
+        com_puts("[AUTOSTART] ");
+        com_puts(kernel_autostart);
+        com_puts(" -> ");
+        com_puthex((uint32_t)auto_task);
+        com_puts("\n");
+    }
+
     task_spawn_from_file("/bin/chorus.bin", USER_VA_BASE, NULL);
     //task_spawn_from_file("/usbin/vfs_test.bin", USER_VA_BASE, NULL);
     //task_spawn_from_file("/usbin/cat.bin", USER_VA_BASE, NULL);

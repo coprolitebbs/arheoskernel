@@ -40,6 +40,8 @@
 #include "include-kernel/kload_screen.h"
 #include "include-kernel/usb_registry.h"
 #include "include-kernel/ports_io.h"
+#include "include-kernel/drv_user.h"
+#include "include-kernel/comdebug.h"
 
 //указатель на api драйвера framebuffer
 fb_driver_api_t *fb = 0;
@@ -112,6 +114,11 @@ void drivers_init(void)
 {
     module_info_t *m = 0;
 
+    //Реестр драйверов для Ring 3 (SYS_DRV_OPEN/IOCTL/CLOSE). Драйверы
+    //регистрируются по мере загрузки ниже; без Ring 3 интерфейса — с
+    //user_api = NULL (видны через DRV_IOCTL_GET_INFO, ioctl -> DRV_ERR_NOIF)
+    drv_user_init();
+
     m = &boot_info->modules[0];
 
     description_driver_api_t *fb_descr = (description_driver_api_t *)load_driver_elf_mem(m->start,m->size,boot_info);
@@ -181,6 +188,8 @@ void drivers_init(void)
         }
 
         //main_filesystem_fs_api->block = blockdevice_driver;
+        //Драйвер доступен Ring 3 под именем "block" (без ioctl-операций пока)
+        drv_user_register("block", DESCR_BLOCKDEVICE_DRIVER, 0);
     }
     //load_screen_add_string("Try to load usb");
     //USB driver
@@ -228,6 +237,10 @@ void drivers_init(void)
 
         load_screen_add_string("USB dev: VID=%x PID=%x class=%x",usb_driver_api->vid, usb_driver_api->pid,usb_driver_api->dev_class);
         load_screen_add_string("USB: %d device(s) enumerated",usb_driver_api->device_count);
+
+        //USB-стек доступен Ring 3 под именем "usb" (hotplug-rescan через
+        //SYS_USB_RESCAN пока остается отдельным вызовом)
+        drv_user_register("usb", DESCR_USB_DRIVER, 0);
         /*load_screen_add_string("USB p0 step=%d res=%x vp=%x dc=%x",
             (int)usb_driver_api->debug1, usb_driver_api->debug2,
             usb_driver_api->debug5, usb_driver_api->debug6);
@@ -264,6 +277,8 @@ void drivers_init(void)
         {
             fs_apis[0].api->block_device_driver_enabled = false;
         }
+        drv_user_register(fs_apis[0].api->fs_name ? fs_apis[0].api->fs_name : "fat12",
+                          DESCR_FILESYSTEM_DRIVER, 0);
 
         //fs_apis[0].api->printf_ptr = kprintf;
         if(!fs_apis[0].api)
@@ -294,6 +309,8 @@ void drivers_init(void)
         {
             fs_apis[1].api->block_device_driver_enabled = false;
         }
+        drv_user_register(fs_apis[1].api->fs_name ? fs_apis[1].api->fs_name : "ext2",
+                          DESCR_FILESYSTEM_DRIVER, 0);
         if(!fs_apis[1].api)
         {
             //char *err = "EXT2 drv load error";
@@ -449,12 +466,43 @@ int load_additional_drivers(cfg_file_t *cfg)
                 if (!sdrv || (!sdrv->pcm && !sdrv->mixer))
                 {
                     res = DRV_STATUS_LOAD_ERROR;
-                    load_screen_add_string("Sound Driver load error");
+                    //Расшифровка diag-кодов детекта (snd_driver_t->debug1,
+                    //заполняются в driver_main до пришивки рантайма —
+                    //по образцу MPST_* драйвера мыши)
+                    if (sdrv)
+                    {
+                        switch (sdrv->debug1)
+                        {
+                        case 1:  //AC97_DIAG_NO_PCI
+                            load_screen_add_string("SND %s: no PCI audio controller (class 0x0401)", drv_name);
+                            break;
+                        case 2:  //AC97_DIAG_NOT_IO
+                            load_screen_add_string("SND %s: BAR0/BAR1 not IO (bar0=%x)", drv_name, sdrv->debug2);
+                            break;
+                        case 3:  //AC97_DIAG_CODEC_NOT_READY
+                            load_screen_add_string("SND %s: codec not ready (GLOB_STA=%x)", drv_name, sdrv->debug2);
+                            break;
+                        case 4:  //AC97_DIAG_CODEC_PROBE
+                            load_screen_add_string("SND %s: codec probe failed (ID=%x)", drv_name, sdrv->debug2);
+                            break;
+                        default:
+                            load_screen_add_string("Sound Driver load error");
+                            break;
+                        }
+                    }
+                    else
+                    {
+                        load_screen_add_string("Sound Driver load error");
+                    }
+                    for(;;);
                 }
                 else
                 {
                     int snd_reg = sound_layer_register_driver(sdrv);
                     load_screen_add_string("SND: %s registered (res=%d)", drv_name, snd_reg);
+                    com_puts("[SND] registered res=");
+                    com_puthex(snd_reg);
+                    com_puts(")\n");
                 }
                 break;
             }

@@ -64,7 +64,7 @@ KERNEL_OBJS := \
     $(BIN)/comdebug.o $(BIN)/hardware.o $(BIN)/vfs.o $(BIN)/kconsole.o \
     $(BIN)/config.o $(BIN)/kbd_translate.o $(BIN)/font.o $(BIN)/locale.o \
     $(BIN)/font_vga.o $(BIN)/kpanic.o $(BIN)/kload_screen.o \
-    $(BIN)/usb_registry.o $(BIN)/graphic_layer.o $(BIN)/sound_layer.o \
+    $(BIN)/usb_registry.o $(BIN)/drv_user.o $(BIN)/graphic_layer.o $(BIN)/sound_layer.o \
     $(BIN)/vbe_rm.o $(BIN)/isr_asm.o $(BIN)/vbe_rm_blob.o
 
 KERNEL_BINS := $(BIN)/kernel.bin $(BIN)/kernel.elf
@@ -82,17 +82,19 @@ BLOCK_OBJS   := $(BIN)/block_start.o $(BIN)/block_driver.o $(BIN)/drv_ports_io.o
 USB_OBJS     := $(BIN)/usb_start.o $(BIN)/usb_core.o $(BIN)/usb_uhci.o \
                 $(BIN)/usb_msc.o $(BIN)/usb_ehci.o $(BIN)/usb_driver.o \
                 $(BIN)/drv_ports_io.o $(BIN)/dlib.o
+AC97_OBJS    := $(BIN)/ac97_start.o $(BIN)/ac97_driver.o \
+                $(BIN)/drv_ports_io.o $(BIN)/dlib.o
 
 DRIVER_ELFS := $(BIN)/fb_driver.elf $(BIN)/vesa_fb.elf $(BIN)/fat12_driver.elf \
                $(BIN)/ext2_driver.elf $(BIN)/kbd_driver.elf $(BIN)/block_driver.elf \
-               $(BIN)/usb_driver.elf
+               $(BIN)/usb_driver.elf $(BIN)/ac97.elf
 
 # User-space flat-bin
 FLAT_BINS := $(BIN)/hello.bin $(BIN)/vfs_test.bin $(BIN)/ucat.bin \
              $(BIN)/kb_check.bin $(BIN)/allocram.bin \
              $(BIN)/chorus.bin $(BIN)/halt.bin $(BIN)/cat.bin $(BIN)/ls.bin \
              $(BIN)/free.bin $(BIN)/touch.bin $(BIN)/rm.bin $(BIN)/mkdir.bin \
-             $(BIN)/rmdir.bin $(BIN)/setbg.bin
+             $(BIN)/rmdir.bin $(BIN)/setbg.bin $(BIN)/beep.bin
 
 # User-space ELF
 USER_ELFS := $(BIN)/arr_test.elf $(BIN)/sc_test.elf $(BIN)/sekhmet.elf \
@@ -266,6 +268,12 @@ $(BIN)/usb_driver.o: drivers/usb_driver/usb_driver.c | $(BIN)
 $(BIN)/usb_start.o:  drivers/usb_driver/usb_start.asm | $(BIN)
 	$(NASM) -f elf32 $< -o $@
 
+# AC97 audio
+$(BIN)/ac97_driver.o: drivers/ac97_driver/ac97_driver.c | $(BIN)
+	$(CC) $(DRVFLAGS) -c $< -o $@
+$(BIN)/ac97_start.o: drivers/ac97_driver/ac97_start.asm | $(BIN)
+	$(NASM) -f elf32 $< -o $@
+
 # ============================================================================
 # Линковка драйверов
 # ============================================================================
@@ -290,6 +298,9 @@ $(BIN)/block_driver.elf: $(BLOCK_OBJS) drivers/userspace_driver.ld
 $(BIN)/usb_driver.elf: $(USB_OBJS) drivers/userspace_driver.ld
 	$(LD) $(DRIVER_LDFLAGS) -T drivers/userspace_driver.ld $(USB_OBJS) -o $@
 
+$(BIN)/ac97.elf: $(AC97_OBJS) drivers/userspace_driver.ld
+	$(LD) $(DRIVER_LDFLAGS) -T drivers/userspace_driver.ld $(AC97_OBJS) -o $@
+
 # ============================================================================
 # User-space — объектные файлы (библиотеки)
 # ============================================================================
@@ -297,6 +308,9 @@ $(BIN)/u_std.o: userspace/lib/ustd.c | $(BIN)
 	$(CC) $(USER_CCFLAGS) -c $< -o $@
 $(BIN)/u_std_elf.o: userspace/lib/ustd.c | $(BIN)
 	$(CC) $(USER_CCFLAGS_ELF) -c $< -o $@
+
+$(BIN)/u_udrv.o: userspace/lib/udrv.c | $(BIN)
+	$(CC) $(USER_CCFLAGS) -c $< -o $@
 
 $(BIN)/u_memory.o: userspace/lib/umemory.c | $(BIN)
 	$(CC) $(USER_CCFLAGS) -c $< -o $@
@@ -373,6 +387,9 @@ $(BIN)/u_ls.o: $(SPROCS)/ls/ls.c | $(BIN)
 $(BIN)/u_free.o: $(SPROCS)/free/free.c | $(BIN)
 	$(CC) $(USER_CCFLAGS) -c "$<" -o "$@"
 
+$(BIN)/u_beep.o: userspace/examples/beep/beep.c | $(BIN)
+	$(CC) $(USER_CCFLAGS) -c $< -o $@
+
 $(BIN)/u_touch.o: $(SPROCS)/touch/touch.c | $(BIN)
 	$(CC) $(USER_CCFLAGS) -c "$<" -o "$@"
 
@@ -444,6 +461,8 @@ $(BIN)/ls.bin: $(BIN)/u_std.o $(BIN)/u_ls.o $(BIN)/u_lib.o
 	$(FLATBIN_LD) $^ -o $@
 $(BIN)/free.bin: $(BIN)/u_std.o $(BIN)/u_memory.o $(BIN)/u_free.o
 	$(FLATBIN_LD) $^ -o $@
+$(BIN)/beep.bin: $(BIN)/u_std.o $(BIN)/u_udrv.o $(BIN)/u_beep.o
+	$(FLATBIN_LD) $^ -o $@
 $(BIN)/touch.bin: $(BIN)/u_std.o $(BIN)/u_touch.o
 	$(FLATBIN_LD) $^ -o $@
 $(BIN)/rm.bin: $(BIN)/u_std.o $(BIN)/u_rm.o
@@ -502,12 +521,14 @@ define create_fat_image
 	mmd -i "$1" ::/ADRV; \
 	mcopy -i "$1" $(BIN)/kbd_driver.elf ::/ADRV/KBDPS2.DRV; \
 	mcopy -i "$1" $(BIN)/vesa_fb.elf ::/ADRV/VESA.DRV; \
+	mcopy -i "$1" $(BIN)/ac97.elf ::/ADRV/AC97.DRV; \
 	mmd -i "$1" ::/USBIN; \
 	mmd -i "$1" ::/BIN; \
 	mcopy -i "$1" $(BIN)/sekhmet.elf ::/BIN/; \
 	mcopy -i "$1" $(BIN)/halt.bin ::/BIN/; \
 	mcopy -i "$1" $(BIN)/chorus.bin ::/BIN/; \
 	mcopy -i "$1" $(BIN)/cat.bin ::/BIN/; \
+	mcopy -i "$1" $(BIN)/beep.bin ::/BIN/BEEP.BIN; \
 	mcopy -i "$1" $(BIN)/ls.bin ::/BIN/; \
 	mcopy -i "$1" $(BIN)/free.bin ::/BIN/; \
 	mcopy -i "$1" $(BIN)/touch.bin ::/BIN/; \

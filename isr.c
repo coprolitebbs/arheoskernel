@@ -24,6 +24,7 @@
 #include "include-kernel/debug.h"
 #include "include-kernel/comdebug.h"
 #include "drivers/include_drivers/drv_format.h"
+#include "include-kernel/drv_user.h"
 #include "include-kernel/syscalls.h"
 #include "include-kernel/kconsole.h"
 #include "include-kernel/kbd_translate.h"
@@ -457,6 +458,13 @@ void isr_handler(struct regs *r)
                 {
                     kernel_load_animation_next_step();
                 }
+
+                //Таймерный опрос драйверов (drv_user_api_t->timer_poll).
+                //Контракт: короткий неблокирующий код в контексте IRQ0,
+                //никакого yield()/schedule() внутри. Держатели
+                //kernel_schedule_lock (FDC-транспорты, спавн) опрос не
+                //получают — как и рисование курсора выше
+                drv_timer_poll();
             }
 
             if (kernel_schedule_lock == 1) return;

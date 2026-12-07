@@ -108,6 +108,15 @@
 #define SYS_MOUSE_POLL            73
 #define SYS_MOUSE_SET_POS         74
 
+//Драйверный ioctl-интерфейс (менеджер drv_user.c): вместо собственного
+//SYS_XXX_* под каждую операцию каждого драйвера — реестр именованных
+//драйверов и три универсальных вызова. ABI в drv_format.h (drv_user_api_t),
+//пользовательские обертки в userspace/lib/udrv.c.
+#define SYS_DRV_OPEN              75  //ebx = const char *name -> eax = handle
+#define SYS_DRV_IOCTL             76  //ebx = handle, ecx = op, edx = void *uarg,
+                                      //esi = uarg_size -> eax = код драйвера
+#define SYS_DRV_CLOSE             77  //ebx = handle
+
 //op-коды SYS_GR_PRIM (ebx) и раскладка int32[6] (ecx -> params[]):
 #define GR_PRIM_FILL_RECT   1   //params: x, y, w, h, color(0x00RRGGBB)
 #define GR_PRIM_DRAW_LINE   2   //params: x0, y0, x1, y1, color(0x00RRGGBB)
