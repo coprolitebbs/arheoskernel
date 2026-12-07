@@ -14,25 +14,18 @@ nasm -f bin boot_hdd.asm -o bin/boot_hdd.bin
 nasm -f bin f12ld.asm -o bin/f12ld.bin
 nasm -f bin hddld.asm -o bin/hddld.bin
 
-# ---- РЕД. 23: эталон контрольной суммы stage2 в boot-сектор ----
-# stage1 (boot_1440.asm) верифицирует все 32256 байта f12ld.bin перед
-# дальним прыжком; scripts/patch_cksum.py считает сумму и прошивает её
-# в boot_1440.bin рядом с сигнатурой "R23K!". Без этого шага загрузка
-# на машине честно падает в 'c c C XXXX' (отпечаток) — не удалять!
-python3 scripts/patch_cksum.py bin/f12ld.bin bin/boot_1440.bin
-
 #xxd -l 16 bin/f12ld.bin
 
 # ---- Дополнение Stage2 до 8 КБ ----
-#STAGE2_SIZE=8192
+STAGE2_SIZE=16384
 echo "STAGE2 SIZE $STAGE2_SIZE"
-#dd if=bin/f12ld.bin of=bin/f12ld.pad bs=1 count=8192 conv=sync
+dd if=bin/f12ld.bin of=bin/f12ld.pad bs=1 count=16384 conv=sync
 
-#mv bin/f12ld.pad bin/f12ld.bin
+mv bin/f12ld.pad bin/f12ld.bin
 
 #dd if=bin/hddld.bin of=bin/hddld.pad bs=1 count=8192 conv=sync
 #mv bin/hddld.pad bin/hddld.bin
-STAGE2_SIZE=32256   # 63 сектора
+#STAGE2_SIZE=16384   # 32 сектора
 
 #for F in bin/f12ld.bin bin/hddld.bin; do
 #    sz=$(stat -f%z "$F" 2>/dev/null || stat -c%s "$F")
@@ -567,8 +560,8 @@ echo -e "${GREEN}Все образы собраны в output/${NC}"
 
 # ---- Запуск QEMU с дискетой или hdd ----
 #qemu-system-i386 -drive file=output/fat12_720.img,format=raw,if=floppy -vga std -display cocoa -debugcon stdio -global isa-debugcon.iobase=0xe9
-#qemu-system-i386 -drive file=output/fat12_1440.img,format=raw,if=floppy -vga std -display cocoa -debugcon stdio -global isa-debugcon.iobase=0xe9
-qemu-system-i386 -drive file=output/hdd_ext2.img,format=raw,if=ide -vga std -m 1536 -display cocoa -debugcon stdio -global isa-debugcon.iobase=0xe9
+qemu-system-i386 -drive file=output/fat12_1440.img,format=raw,if=floppy -vga std -display cocoa -debugcon stdio -global isa-debugcon.iobase=0xe9
+#qemu-system-i386 -drive file=output/hdd_ext2.img,format=raw,if=ide -vga std -m 1536 -display cocoa -debugcon stdio -global isa-debugcon.iobase=0xe9
 
 
 #USB FLOPPY drive
