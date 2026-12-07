@@ -38,11 +38,22 @@
 		<Unit filename="driver_elf.c">
 			<Option compilerVar="CC" />
 		</Unit>
+		<Unit filename="drivers/ac97_driver/ac97_driver.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="drivers/ac97_driver/ac97_start.asm" />
 		<Unit filename="drivers/block_driver/block_driver.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="drivers/block_driver/block_fdc.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="drivers/block_driver/block_floppy.c">
 			<Option compilerVar="CC" />
 		</Unit>
 		<Unit filename="drivers/block_driver/block_start.asm" />
 		<Unit filename="drivers/block_driver/include/block_driver.h" />
+		<Unit filename="drivers/block_driver/include/block_fdc.h" />
 		<Unit filename="drivers/ext2_driver/ext2_disk.c">
 			<Option compilerVar="CC" />
 		</Unit>
@@ -123,6 +134,9 @@
 			<Option compilerVar="CC" />
 		</Unit>
 		<Unit filename="drivers/vesa_fb/vesa_start.asm" />
+		<Unit filename="drv_user.c">
+			<Option compilerVar="CC" />
+		</Unit>
 		<Unit filename="f12ld.asm" />
 		<Unit filename="font.c">
 			<Option compilerVar="CC" />
@@ -150,6 +164,7 @@
 		<Unit filename="include-kernel/debug.h" />
 		<Unit filename="include-kernel/draw.h" />
 		<Unit filename="include-kernel/driver_elf.h" />
+		<Unit filename="include-kernel/drv_user.h" />
 		<Unit filename="include-kernel/elf32.h" />
 		<Unit filename="include-kernel/font.h" />
 		<Unit filename="include-kernel/font_data.h" />
@@ -256,6 +271,9 @@
 		<Unit filename="userspace/examples/arr_test/arr_test.c">
 			<Option compilerVar="CC" />
 		</Unit>
+		<Unit filename="userspace/examples/beep/beep.c">
+			<Option compilerVar="CC" />
+		</Unit>
 		<Unit filename="userspace/examples/cat/ucat.c">
 			<Option compilerVar="CC" />
 		</Unit>
@@ -281,13 +299,16 @@
 		<Unit filename="userspace/filesystem/config/boot/boot_usbtest.cfg" />
 		<Unit filename="userspace/filesystem/config/sekhmet/config.cfg" />
 		<Unit filename="userspace/filesystem/config/sekhmet/sekhmet.hlp" />
+		<Unit filename="userspace/include/ac97_user.h" />
 		<Unit filename="userspace/include/fileattrs.h" />
 		<Unit filename="userspace/include/mount_structures.h" />
 		<Unit filename="userspace/include/mouse.h" />
 		<Unit filename="userspace/include/syscall.h" />
+		<Unit filename="userspace/include/uaudio.h" />
 		<Unit filename="userspace/include/uconfig.h" />
 		<Unit filename="userspace/include/udevices.h" />
 		<Unit filename="userspace/include/udevices_struct.h" />
+		<Unit filename="userspace/include/udrv.h" />
 		<Unit filename="userspace/include/ugraph.h" />
 		<Unit filename="userspace/include/uimage.h" />
 		<Unit filename="userspace/include/umemory.h" />
@@ -295,10 +316,16 @@
 		<Unit filename="userspace/lib/mouse.c">
 			<Option compilerVar="CC" />
 		</Unit>
+		<Unit filename="userspace/lib/uaudio.c">
+			<Option compilerVar="CC" />
+		</Unit>
 		<Unit filename="userspace/lib/uconfig.c">
 			<Option compilerVar="CC" />
 		</Unit>
 		<Unit filename="userspace/lib/udevices.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="userspace/lib/udrv.c">
 			<Option compilerVar="CC" />
 		</Unit>
 		<Unit filename="userspace/lib/ugraph.c">
