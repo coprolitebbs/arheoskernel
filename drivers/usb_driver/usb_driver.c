@@ -232,6 +232,26 @@ static int usb_msc_write_wrap(void *priv, uint64_t lba, uint32_t count, const vo
     return (r == 0) ? FS_OK : FS_IO_ERROR;
 }
 
+//Похоже ли MSC-устройство на дискету (для блочного имени fduN).
+//USB-флопповод всегда репортит ёмкость ПРИВОДА (sector_count 2880 для 1.44M
+//даже с дискетой 720K) — фактический формат носителя уточняет BPB на стороне
+//файловой системы, а геометрия USB-транспорту не нужна вообще: READ/WRITE(10)
+//идут по LBA
+static bool usb_msc_looks_like_floppy(uint32_t sector_count, uint32_t sector_size)
+{
+    if (sector_size != 512) return false;
+    switch (sector_count)
+    {
+    case 720:    //360K 5.25" / 400K
+    case 1440:   //720K 3.5"
+    case 2400:   //1.2M 5.25"
+    case 2880:   //1.44M 3.5"
+    case 5760:   //2.88M 3.5"
+        return true;
+    }
+    return false;
+}
+
 //Заполнить запись устройства + инициализировать MSC (если это mass storage)
 //и зарегистрировать в блок-слое. Не добавляет запись в devices[] — реестр
 //пересобирается из g_live (см. usb_rebuild_registry). Вызывается и при старте,
@@ -281,11 +301,24 @@ static void usb_setup_device_rec(usb_hc_t *hcw, usb_device_desc_t *desc,
             && api_ptr->block && api_ptr->block->register_device)
     {
         //Имя привязано к MSC-слоту: слоты освобождаются при отключении,
-        //поэтому повторная вставка флешки переиспользует то же имя,
+        //поэтому повторная вставка флешки/дискеты переиспользует то же имя,
         //а collisions с ещё живыми устройствами не бывает
-        char name[8] = "usb0";
         int sidx = (int)(slot - g_msc);
+        char name[8];
+        if (usb_msc_looks_like_floppy(slot->sector_count, slot->sector_size))
+        {
+            //USB-дискета: блочное имя fduN. block_resolve_boot_drive ищет
+            //такие устройства при загрузке с usb-fdd (BIOS 0x00/0x01),
+            //fat12_driver при этом работает с обычным блочным устройством
+            //и не видит подмены транспорта
+            name[0] = 'f'; name[1] = 'd'; name[2] = 'u';
+        }
+        else
+        {
+            name[0] = 'u'; name[1] = 's'; name[2] = 'b';
+        }
         name[3] = (char)('0' + (sidx % 10));
+        name[4] = '\0';
         int bid = api_ptr->block->register_device(
                       name, slot->sector_count, BLK_REMOVABLE,
                       usb_msc_read_wrap, usb_msc_write_wrap, (void*)slot);

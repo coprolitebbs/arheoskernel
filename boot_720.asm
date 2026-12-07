@@ -13,6 +13,15 @@
  ; You should have received a copy of the GNU General Public License
  ; along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+;РЕД. 33 (2026-12-07): как в boot_1440.asm — явное вытеснение кэша GX1
+;(evict_cache: 16 КБ чтения 0000:1000..4FFF) после DMA-чтений: перед
+;поиском F12.LD и перед jmp 0x7E00. Без вытеснения поиск может
+;читать stale-строки POST-времени вместо DMA-данных (подробно —
+;в шапке boot_1440.asm). Загрузка stage2 сокращена до точного
+;размера f12ld: 32 сектора = 16384 байта (times 16384 в f12ld.asm).
+;Маркер DEBUG 'I' удален ради 11 байт (boot-сектор жестко ограничен
+;510 байтами); сам сброс контроллера (int 13h AH=00) оставлен.
+
 BITS 16
 ORG 0x7C00
 
@@ -85,8 +94,6 @@ start:
     mov dl, [cs:drive]
     int 0x13
 
-    DEBUG 'I'
-
     ; ---- Инициализация диска ----
     ;mov ah, 0x00
     ;mov dl, [drive]
@@ -113,6 +120,9 @@ start:
     call disk_read_sectors
     jc disk_error
     DEBUG 'R'
+
+    ;РЕД. 33: вытеснение кэша перед поиском (см. шапку)
+    call evict_cache
 
     ; ---- Поиск F12.LD ----
     mov ax, 0x8000
@@ -174,14 +184,33 @@ found:
     mov es, ax
     mov bx, 0x7E00
     mov ax, [sector]
-    mov cx, 63
+    mov cx, 32              ;РЕД. 33: точный размер f12ld (16384 байта)
     call disk_read_sectors
     jc disk_error
     DEBUG 'L'
+    call evict_cache        ;РЕД. 33: свежий fetch stage2 (см. шапку)
     DEBUG 'S'
 
     mov dl, [drive]
     jmp 0x0000:0x7E00
+
+; ---- РЕД. 33: вытеснение кэша GX1 (см. шапку boot_1440.asm) ----
+evict_cache:
+    push ax
+    push cx
+    push si
+    push ds
+    xor ax, ax
+    mov ds, ax
+    mov si, 0x1000
+    mov cx, 0x2000
+    cld
+    rep lodsw
+    pop ds
+    pop si
+    pop cx
+    pop ax
+    ret
 
 disk_error:
     DEBUG 'E'

@@ -124,6 +124,15 @@ typedef struct block_driver_api
     void  (*free_ptr)(void *ptr);
     void  (*yield_ptr)(void);       //Указатель на yield() ядра для асинхронного сна
 
+    //Флаг IRQ6 (isr.c) для FDC-транспорта «Дискеты».
+    //NULL на старом ядре — FDC-транспорт не должен трогать дискету,
+    //регистрация fd0 в этом случае не выполняется
+    volatile uint8_t *floppy_irq_fired_ptr;
+
+    //Указатель на запрет вызова schedule() из IRQ-контекста (см. fs_driver_api_t).
+    //FDC-транспорт захватывает его на время команды контроллеру
+    volatile uint8_t *schedule_lock_ptr;
+
 } block_driver_api_t;
 
 

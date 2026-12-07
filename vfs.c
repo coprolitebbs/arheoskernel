@@ -24,6 +24,7 @@
 #include "include-kernel/debug.h"
 #include "include-kernel/syscalls.h"
 #include "include-kernel/kconsole.h"
+#include "include-kernel/kload_screen.h"
 #include "drivers/include_drivers/drv_format.h"
 #include "drivers/fat12_driver/include/fat12_internal.h"
 #include "drivers/ext2_driver/include/ext2_internal.h"
@@ -535,44 +536,60 @@ int vfs_init_system(void)
     main_filesystem_fs_api = fs_apis[fs_ind].api;
 
     //монтируем корневую фс
-    //res = vfs_mount("/", main_filesystem_fs_api, 0);
+    block_info_t bi;
+    memset(&bi, 0, sizeof(bi));
+    bool mounted = false;
 
     if (blockdevice_driver && blockdevice_driver->enabled &&
             blockdevice_driver->enum_devices)
     {
 
-        //Приоритетная подсказка от BIOS (может быть неверной)
+        //Приоритетная подсказка от BIOS:
+        //boot 0x00/0x01 — fd0/fd1 (FDC) или fdu0 (USB-fdd), boot 0x80+N — N-й диск
         uint32_t boot_id = 0;
         if (blockdevice_driver->resolve_boot_drive)
         {
             blockdevice_driver->resolve_boot_drive(boot_info->boot_drive, &boot_id);
         }
 
-        block_info_t bi;
         if (blockdevice_driver->get_info(boot_id, &bi) == FS_OK)
         {
             res = vfs_mount("/", main_filesystem_fs_api, boot_id);
-            if (res == VFS_STATUS_OK) goto mount_ok;
+            if (res == VFS_STATUS_OK)
+            {
+                mounted = true;
+                goto mount_ok;
+            }
         }
 
-        //перебрать все устройства
+        //перебрать все устройства. ВАЖНО: mount получает РЕАЛЬНЫЙ id устройства
+        //bi.id, а не индекс перечисления — enum_devices пропускает дырки от
+        //unregister_device (USB-hotplug), после них индекс != id
         for (int i = 0; i < 16; i++)
         {
             if (blockdevice_driver->enum_devices(i, &bi) != FS_OK) break;
-            if ((uint32_t)i == boot_id) continue;
+            if (bi.id == boot_id) continue;
 
-            res = vfs_mount("/", main_filesystem_fs_api, i);
+            res = vfs_mount("/", main_filesystem_fs_api, bi.id);
             if (res == VFS_STATUS_OK)
             {
-                //kprintf("[VFS] Root mounted from block id %d\n", i);
+                mounted = true;
                 goto mount_ok;
             }
         }
     }
-    else
+
+    //Ни одно блочное устройство не подошло (или block-слой отключён) —
+    //последний шанс: legacy-путь драйвера ФС без block API (FDC-дискета / ATA PIO)
+    if (!mounted)
     {
-        //legacy PIO-путь без block API (старая проверка)
         res = vfs_mount("/", main_filesystem_fs_api, 0);
+        if (res == VFS_STATUS_OK)
+        {
+            mounted = true;
+            strcpy(bi.name, "legacy");
+            bi.id = 0;
+        }
     }
 
 mount_ok:
@@ -581,6 +598,16 @@ mount_ok:
     vfs_file_table[0].driver_fd = VFS_DRIVER_SIG; //Маркер устройства ввода
     vfs_file_table[0].flags = FS_OPEN_READ;
     vfs_file_table[0].mount = &vfs_mount_table[0];
+
+    //Диагностика на загрузочном экране (отладка на реальной машине — экраном):
+    //откуда реально смонтирован корень — fd0/fdu0/usb0/sda и какая ФС
+    if (mounted)
+    {
+        load_screen_add_string("Root: %s on '%s' (blk%d)",
+                               main_filesystem_fs_api->fs_name ? main_filesystem_fs_api->fs_name : "fs",
+                               bi.name,
+                               bi.id);
+    }
     //kprintf("ok\n");
     return res;
 }

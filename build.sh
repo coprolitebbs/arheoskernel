@@ -139,6 +139,8 @@ nasm -f elf32 drivers/geode_gx1_graphic_driver/geode_start.asm -o bin/geode_star
 
 # block device driver
 $CC $DRVFLAGS -fno-pie -c drivers/block_driver/block_driver.c  -o bin/block_driver.o
+$CC $DRVFLAGS -fno-pie -c drivers/block_driver/block_fdc.c     -o bin/block_fdc.o
+$CC $DRVFLAGS -fno-pie -c drivers/block_driver/block_floppy.c  -o bin/block_floppy.o
 nasm -f elf32 drivers/block_driver/block_start.asm -o bin/block_start.o
 
 # usb layer driver
@@ -176,7 +178,8 @@ $LD -m elf_i386 --no-warn-rwx-segments --emit-relocs -T drivers/userspace_driver
 bin/drv_ports_io.o bin/dlib.o -o bin/mouse_driver.elf
 
 $LD -m elf_i386 --no-warn-rwx-segments --emit-relocs -T drivers/userspace_driver.ld \
-bin/block_start.o bin/block_driver.o bin/drv_ports_io.o bin/dlib.o -o bin/block_driver.elf
+bin/block_start.o bin/block_driver.o bin/block_fdc.o bin/block_floppy.o \
+bin/drv_ports_io.o bin/dlib.o -o bin/block_driver.elf
 
 #$LD -m elf_i386 --no-warn-rwx-segments --emit-relocs -T drivers/userspace_driver.ld \
 #bin/usb_start.o bin/usb_core.o bin/usb_uhci.o bin/usb_msc.o bin/usb_hub.o bin/usb_hcd.o \

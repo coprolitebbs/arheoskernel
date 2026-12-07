@@ -552,7 +552,7 @@ dump_kernel:
     ;Считываем 32-битное значение размера файла ядра
     mov ebx, [cs:kernel_size_pm]
 
-    ;Выводим ebx в HEX-виде в порт 0xE9 (8 нибблов)
+    ;Размер ядра EBX в HEX на экран через debug_char (8 нибблов)
     mov ecx, 8
 .size_hex_loop:
     rol ebx, 4

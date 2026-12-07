@@ -16,6 +16,7 @@
  */
 
 #include "include/block_driver.h"
+#include "include/block_fdc.h"
 #include "../../include-kernel/bootinfo.h"
 #include "../../include-kernel/block.h"
 #include "../../include-kernel/lib.h"
@@ -297,6 +298,7 @@ void ata_probe(uint16_t base, uint8_t slave)
 
 int block_read_impl(uint32_t id, uint64_t lba, uint32_t count, void *buf)
 {
+    floppy_ensure_init();
     if (id >= (uint32_t)devices_count || !devices_ptr[id].used) return FS_IO_ERROR;
     if (!devices_ptr[id].read_fn) return FS_IO_ERROR;
     if (count == 0) return FS_OK;
@@ -305,6 +307,7 @@ int block_read_impl(uint32_t id, uint64_t lba, uint32_t count, void *buf)
 
 int block_write_impl(uint32_t id, uint64_t lba, uint32_t count, const void *buf)
 {
+    floppy_ensure_init();
     if (id >= (uint32_t)devices_count || !devices_ptr[id].used) return FS_IO_ERROR;
     if (!devices_ptr[id].write_fn) return FS_IO_ERROR;
     if (count == 0) return FS_OK;
@@ -314,6 +317,7 @@ int block_write_impl(uint32_t id, uint64_t lba, uint32_t count, const void *buf)
 
 int block_get_info(uint32_t id, block_info_t *out)
 {
+    floppy_ensure_init();
     if (id >= (uint32_t)devices_count || !devices_ptr[id].used) return FS_NOT_FOUND;
     if (!out) return FS_IO_ERROR;
 
@@ -337,6 +341,7 @@ int block_get_info(uint32_t id, block_info_t *out)
 
 int block_enum_devices(int index, block_info_t *out)
 {
+    floppy_ensure_init();
     if (index < 0) return FS_NOT_FOUND;
     //Компактное перечисление: index — это порядковый номер СРЕДИ используемых
     //слотов (дырки от unregister_device пропускаются)
@@ -352,6 +357,7 @@ int block_enum_devices(int index, block_info_t *out)
 
 int block_find_by_name(const char *name, uint32_t *out_id)
 {
+    floppy_ensure_init();
     if (!name || !out_id) return FS_IO_ERROR;
     for (int i = 0; i < devices_count; i++)
     {
@@ -379,21 +385,67 @@ int block_scan_partitions(uint32_t disk_id)
     return FS_NOT_SUPPORTED;
 }
 
+//Устройство начинается с "fd" — физическая дискета (fd0/fd1) или USB-дискета (fduN)
+static bool block_dev_is_floppy(const block_dev_entry_t *e)
+{
+    return e->name[0] == 'f' && e->name[1] == 'd';
+}
+
 int block_resolve_boot_drive(uint32_t bios_drive, uint32_t *out_id)
 {
-    if (!out_id || devices_count == 0) return FS_NOT_FOUND;
-    if (bios_drive < 0x80) return FS_NOT_FOUND;
+    floppy_ensure_init();
+    if (!out_id) return FS_IO_ERROR;
 
-    uint32_t idx = bios_drive - 0x80;
-    if (idx >= (uint32_t)devices_count)
+    //Дискеты: BIOS 0x00 (A:), 0x01 (B:).
+    //Приоритет — физический FDC-привод (fd0/fd1), затем USB-дискета (fduN):
+    //BIOS int13 0x00 по традиции — привод на контроллере FDC.
+    //Если ни того, ни другого нет — FS_NOT_FOUND, vfs переберёт устройства сам
+    if (bios_drive < 0x80)
     {
-        // BIOS-порядок разошёлся с ATA-порядком (типично при boot с USB, когда ATA-дисков нет,
-        //Далее USB-драйвер зарегистрирует своё устройство и сюда встанет правильный id)
-        *out_id = 0;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            for (int i = 0; i < devices_count; i++)
+            {
+                block_dev_entry_t *e = &devices_ptr[i];
+                if (!e->used || !block_dev_is_floppy(e)) continue;
+                bool is_usb_floppy = (e->name[2] == 'u');
+                if ((pass == 0 && !is_usb_floppy) || (pass == 1 && is_usb_floppy))
+                {
+                    *out_id = (uint32_t)i;
+                    return FS_OK;
+                }
+            }
+        }
+        return FS_NOT_FOUND;
+    }
+
+    //Жёсткие диски/флешки: BIOS 0x80+N — N-е устройство НЕ-дискета.
+    //Без этой поправки регистрация fd0 сдвинула бы ATA/USB-индексы:
+    //загрузка с флешки на машине с дискетой указывала бы на fd0
+    int nth = 0;
+    int first_non_floppy = -1;
+    for (int i = 0; i < devices_count; i++)
+    {
+        block_dev_entry_t *e = &devices_ptr[i];
+        if (!e->used || block_dev_is_floppy(e)) continue;
+        if (first_non_floppy < 0) first_non_floppy = i;
+        if (nth == (int)(bios_drive - 0x80))
+        {
+            *out_id = (uint32_t)i;
+            return FS_OK;
+        }
+        nth++;
+    }
+
+    //BIOS-порядок разошёлся с порядком реестра (типично при boot с USB,
+    //когда ATA-дисков меньше, чем BIOS-дисков): возвращаем первое
+    //не-дискетное устройство — vfs всё равно валидирует ФС при mount
+    if (first_non_floppy >= 0)
+    {
+        *out_id = (uint32_t)first_non_floppy;
         return FS_OK;
     }
-    *out_id = idx;
-    return FS_OK;
+    return FS_NOT_FOUND;
 }
 
 
@@ -402,6 +454,7 @@ int block_register_device(const char *name, uint32_t sector_count, uint32_t flag
                           int (*write_fn)(void*, uint64_t, uint32_t, const void*),
                           void *priv)
 {
+    floppy_ensure_init();
     if (!name || !read_fn) return FS_IO_ERROR;
     if (devices_count >= MAX_BLOCK_DEVICES) return FS_TOO_MANY;
 
@@ -433,6 +486,7 @@ int block_register_device(const char *name, uint32_t sector_count, uint32_t flag
 //enum_devices дырку пропускает. Повторная register_device создаёт новый id
 int block_unregister_device(uint32_t id)
 {
+    floppy_ensure_init();
     if (id >= (uint32_t)devices_count || !devices_ptr[id].used) return FS_IO_ERROR;
     devices_ptr[id].used = false;
     return FS_OK;
@@ -449,6 +503,13 @@ void block_init(struct boot_info *boot)
     ata_probe(0x1F0, 1); //primary slave
     ata_probe(0x170, 0); //secondary master
     ata_probe(0x170, 1); //secondary slave
+
+    //Блочное устройство «Дискета» (fd0/fd1) регистрируется лениво —
+    //floppy_ensure_init() из внешних API-методов: driver_main выполняется
+    //до пришивки ядром floppy_irq_fired_ptr/schedule_lock_ptr.
+    //Регистрация fd идёт ПОСЛЕ ATA, чтобы не сдвинуть sda-индексы;
+    //resolve_boot_drive для дискет ищет устройства по имени fd*,
+    //для дисков — пропускает их
 }
 
 

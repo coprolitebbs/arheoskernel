@@ -14,6 +14,17 @@
  ; along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 ; f12ld.asm — Загрузчик Stage 2 ядра операционной системы для файловой системы FAT12
+;
+; РЕД. 34 (2026-12-07): вылизывание — удалены мёртвые комментированные
+; обрывки (маркеры 'T'/'V'/'x'/'%', вызовы disk_reset, разминка мотора,
+; обёртки push/pop, nop-блоки), неиспользуемые переменные ext2-происхождения
+; (kernel_inode/fb_inode/block_inode/usb_inode/fat12_inode/ext2_inode,
+; sector, file_size — живы только в hddld, там свои копии) и никем не
+; читаемые сообщения (msg_found_name/msg_kcp/msg_bpb/msg_delimiter),
+; unreachable-блок (16 nop после halt32) и мёртвая метка .fatal_halt.
+; Живой поток не менялся:
+; a20 → fdc_drv_init → bpb_init → FAT → корень → драйверы → E820 →
+; ядро → '$' → vbe_init → bootinfo → PM.
 BITS 16
 ORG 0x7E00
 
@@ -34,17 +45,12 @@ _stage2_entry:
 
     mov [cs:drive], dl
 
-    ;push si
+    ;ES сохраняется до pop es после '$' (перед vbe_init)
     push es
 
-    ;push dx
-    ;call vbe_init
-    ;Инициализация A20
+    ;РЕД. 33: A20 сразу после входа — до всего дискового I/O
     call a20_init
     call a20_enable
-
-
-    ;pop dx
 
     ;РЕД. 24: проверка целостности (маркер "S2*63*" + cmpsb) УДАЛЕНА:
     ;образы дискет всегда пересобираются ЦЕЛИКОМ через build.sh и
@@ -54,58 +60,7 @@ _stage2_entry:
     ;Инициализация поллингового FDC-драйвера (include/fdc_pio.inc).
     ;BIOS int 13h на TA-NC529/CS5530 зависает в ожидании IRQ6,
     ;поэтому все чтения stage2 идёт мимо BIOS.
-
-    ;pusha
-    ;mov al, 'T'
-    ;call debug_char
-    ;popa
-
-
     call fdc_drv_init
-
-
-    ;Инициализация контроллера диска
-    ;call disk_reset
-    ;jc error
-
-    ; ---- V: reset прошёл ----
-    ;pusha
-    ;mov al, 'V'
-    ;call debug_char
-    ;popa
-
-
-    ; --- ЯВНО включить мотор, СОХРАНИВ RESET=1 ---
-    ;push dx
-    ;push ax
-    ;mov dx, 0x3F2
-    ;in al, dx
-    ;or  al, 0x1C           ; bit 2 (RESET)=1, bit 3 (DMA_IRQ)=1,
-                           ; bit 4 (MOTOR)=1, bits 0-1 (drive 0)=0
-    ;out dx, al
-    ;pop ax
-    ;pop dx
-
-    ; --- пауза 2000 мс: на Geode GX1 100 МГц это ~2 сек реального времени ---
-    ;push bx
-    ;push cx
-    ;mov bx, 2000
-;.fdd_warmup_outer:
-    ;xor cx, cx
-;.fdd_warmup_inner:
-    ;loop .fdd_warmup_inner
-    ;dec bx
-    ;jnz .fdd_warmup_outer
-    ;pop cx
-    ;pop bx
-
-    ;push si
-    ;push ds
-    ;push es
-    ;pusha
-
-    ;nop
-    ;nop
 
     ;Чтение и разбор BPB загрузочного сектора
     pusha
@@ -113,43 +68,11 @@ _stage2_entry:
     jc error
     popa
 
-
-    ;popa
-    ;pop es
-    ;pop ds
-    ;pop si
-
-    ;push si
-    ;push ds
-    ;push es
-    ;pusha
-
-
     ; ---- W: BPB прочитан ----
-    ;push es
     pusha
     mov al, 'W'
     call debug_char
     popa
-    ;pop es
-
-
-
-    ;push es
-    ;push si
-
-    ;pusha
-    ;mov al, 'v'
-    ;call debug_char
-    ;popa
-
-
-    ;pop es
-    ;push es
-
-
-    ;call disk_reset
-    ;jc error
 
     ;Чтение таблицы FAT (в буфер 0x9000:0x0000)
     push es
@@ -161,14 +84,6 @@ _stage2_entry:
     call disk_read_sectors
     pop es
     jc error
-
-    ;pusha
-    ;mov al, 'x'
-    ;call debug_char
-    ;popa
-
-
-    ;call disk_reset
 
     pusha
     mov al, 'X'
@@ -195,8 +110,6 @@ _stage2_entry:
     call debug_char
     popa
 
-    ;call disk_reset
-
     ;Загрузка драйверов
     push es
 
@@ -211,8 +124,6 @@ _stage2_entry:
     mov eax, [cs:current_file_size]
     mov [cs:fb_driver_size], eax
     call advance_module_segment
-    ;call disk_reset
-
     pusha
     mov al, '0'
     call debug_char
@@ -230,7 +141,6 @@ _stage2_entry:
     mov eax, [cs:current_file_size]
     mov [cs:block_driver_size], eax
     call advance_module_segment
-   ;call disk_reset
 
     pusha
     mov al, '1'
@@ -248,8 +158,6 @@ _stage2_entry:
     mov eax, [cs:current_file_size]
     mov [cs:usb_driver_size], eax
     call advance_module_segment
-    ;call disk_reset
-
     pusha
     mov al, '2'
     call debug_char
@@ -266,8 +174,6 @@ _stage2_entry:
     mov eax, [cs:current_file_size]
     mov [cs:fat12_driver_size], eax
     call advance_module_segment
-    ;call disk_reset
-
     pusha
     mov al, '3'
     call debug_char
@@ -291,8 +197,6 @@ _stage2_entry:
     popa
 
     pop es
-    ;call disk_reset
-
     ;Получение карты памяти через E820
     push es
     push di
@@ -368,11 +272,6 @@ _stage2_entry:
 
     call vbe_init
 
-    ;pusha
-    ;mov al, '%'
-    ;call debug_char
-    ;popa
-
     ;РЕД. 27: порядок A20 как у hddld — проверка/включение ПОСЛЕ
     ;vbe_init. Единственное структурное отличие загрузчиков на этом
     ;пути: у hddld a20_init/a20_enable стоят сразу после vbe_init
@@ -431,42 +330,9 @@ _stage2_entry:
 ;pop si
 ;pop ds
 ;pop es
-
-;nop
-;nop
-;nop
-;nop
-;nop
-;nop
-;nop
-;nop
-;nop
-;nop
-
-;nop
-;nop
-;nop
-;nop
-;nop
-;nop
-;nop
-;nop
-;nop
-;nop
-
     call build_fs_info
     call build_modules_info
     call build_boot_info
-
-    ;push es
-;pusha
-;mov al, 'C'
-;call debug_char
-;popa
-;pop di
-;pop si
-;pop ds
-;pop es
 
     ;Переход в protected mode
     cli
@@ -496,7 +362,6 @@ pm_entry:
     mov ss, ax
     mov esp, 0x90000            ;Стек ядра
 
-;jmp halt32
     cli
 
     ;Аргумент для ядра в EBX
@@ -511,23 +376,6 @@ halt32:
     jmp halt32
 
 BITS 16
-
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
-    nop
 
 bpb_init:
     push es
@@ -658,13 +506,7 @@ error:
     call print_string
     jmp halt
 
-.fatal_halt:
-    mov al, '!'
-    call debug_char
-    jmp halt
 
-
-BITS 16
 halt:
     cli
 .loop:
@@ -699,16 +541,7 @@ global bps, spc, rsvd, nfats, root_ent, fatsz, spt, heads
 global root_start, root_size, data_start, drive, cluster
 
 ;Переменные загрузчика
-sector               dw 0
-file_size            dw 0       ;Сохранено для совместимости
-
 kernel_size_pm       dd 0
-kernel_inode         dw 0
-fb_inode             dw 0
-block_inode          dw 0
-usb_inode          dw 0
-fat12_inode          dw 0
-ext2_inode           dw 0
 drive                db 0
 cluster              dw 0
 
@@ -751,10 +584,6 @@ data_start  dw 0
 ;Сообщения отладки
 msg_not_found   db "KERNEL not found", 0
 msg_error       db "Disk error", 0
-msg_found_name  db "Found: ", 0
-msg_kcp         db "Kernel copied", 0
-msg_bpb         db "BPB: ", 0
-msg_delimiter   db " : ", 0
 
 %include "include/bootinfo_builder.inc"
 %include "include/fdc_pio.inc"

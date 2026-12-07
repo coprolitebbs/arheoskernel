@@ -1171,6 +1171,14 @@ void *fat12_get_volume(uint32_t id)
 }
 
 
+//Перепривязка тома к другому id блочного устройства (mount-by-name из userspace,
+//аналогично relink_drive_id в ext2_driver)
+void fat12_relink_drive_id(uint32_t index, uint32_t id)
+{
+    if (index < FAT12_MAX_VOLUMES) fat12_volumes[index].drive = id;
+}
+
+
 int fat12_mkdir(void *vol_ptr, const char *path)
 {
     if (!vol_ptr || !path) return FS_IO_ERROR;
@@ -1548,6 +1556,9 @@ void driver_main(struct boot_info *boot)
     api_ptr->rename = fat12_rename;
     //api_ptr->set_floppy_irq_fired_ptr = set_floppy_irq_fired_ptr;
     api_ptr->statfs = fat12_statfs;
+    //Симметрично ext2_driver: имя ФС для vfs_get_mount_info / kconsole
+    api_ptr->fs_name = "fat12";
+    api_ptr->relink_drive_id = fat12_relink_drive_id;
 
     fat12_files_ptr = fat12_files;
     for(int i = 0 ; i < FAT12_MAX_OPEN_FILES; i++)

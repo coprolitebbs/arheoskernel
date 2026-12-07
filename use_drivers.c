@@ -149,6 +149,10 @@ void drivers_init(void)
         blockdevice_driver->malloc_ptr = kmalloc;
         blockdevice_driver->free_ptr   = kfree;
         blockdevice_driver->yield_ptr  = sys_yield;
+        //Ядровые указатели для FDC-транспорта «Дискеты» (fd0/fd1):
+        //флаг IRQ6 из isr.c и запрет schedule() на время команды FDC
+        blockdevice_driver->floppy_irq_fired_ptr = &floppy_irq_fired;
+        blockdevice_driver->schedule_lock_ptr    = &kernel_schedule_lock;
         if (!blockdevice_driver->enabled)
         {
             //kprintf("Block driver: no ATA devices found, keeping legacy ATA path\n");
