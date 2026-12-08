@@ -180,9 +180,13 @@ static int run_stream(uint32_t rate, uint32_t channels, uint32_t format,
     uint32_t preload = audio_ctl()->buf_bytes * 4;
     uint32_t last_hw = 0, stall = 0;
     int started = 0;
-    //static: стек задачи у плоского бина небольшой, 512 Б на кадре
-    //генератора могут вытолкнуть его за нижнюю страницу
-    static uint8_t gen_buf[GEN_FRAMES * 2];
+    //static: стек задачи у плоского бина небольшой, большой локальный
+    //буфер мог бы вытолкнуть его за нижнюю страницу. Размер — по САМОМУ
+    //большому чанку: стерео S16 = GEN_FRAMES * 4 байта (кадр = 2 канала
+    //x 2 байта). Раньше буфер был GEN_FRAMES * 2 = 512 Б, а gen_s16 для
+    //стерео писала frames * 4 = 1024 Б — затиралось 512 Б соседней
+    //статической памяти на КАЖДОЙ стерео-попытке (основной путь!)
+    static uint8_t gen_buf[GEN_FRAMES * 4];
 
     if (audio_configure(rate, channels, format) != 0) return -1;
 

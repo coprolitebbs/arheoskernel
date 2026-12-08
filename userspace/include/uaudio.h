@@ -211,6 +211,6 @@ int  audio_get_mute(uint32_t channel, int *mute);
 //Прямой доступ (для тонких случаев): control-блок, кольцо, размер кадра.
 snd_uctl_t *audio_ctl(void);
 uint8_t    *audio_ring(void);
-uint32_t    audio_frame_bytes(void);   //channels * 2 (S16_LE); 0 до audio_init
+uint32_t    audio_frame_bytes(void);   //каналы * байт на сэмпл (S16_LE=2, U8/S8=1); 0 до audio_init
 
 #endif /* UAUDIO_H */

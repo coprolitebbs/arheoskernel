@@ -332,5 +332,8 @@ uint8_t *audio_ring(void)
 uint32_t audio_frame_bytes(void)
 {
     if (!ctl) return 0;
-    return ctl->channels * 2;                     //S16_LE
+    //кадр = каналы * байт на сэмпл: S16_LE — 2 байта, U8/S8 — 1 байт
+    //(с лестницы деградации формат потока может быть и 8-битным)
+    uint32_t sample_bytes = (ctl->format == SND_FMT_S16_LE) ? 2u : 1u;
+    return ctl->channels * sample_bytes;
 }
