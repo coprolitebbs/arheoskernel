@@ -15,17 +15,18 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-//sine.c — демонстрация общей аудио-библиотеки (userspace/lib/uaudio.c).
+//sine — демонстрация общей аудио-библиотеки (uaudio): без привязки к железу.
 //
-//Программа не знает, какое железо под ней: подключение через
-//drv_open("sound") (алиас активного драйвера), операции — универсальные
-//SND_UOP_*. На машине с AC97 это AC97, на машине со SB16 будет SB16 —
-//код программы не меняется. Противоположность beep.c, который работает
-//с драйвером по имени ("ac97") и показывает ioctl-схему напрямую.
+//Попытки воспроизведения (первая удавшаяся выигрывает):
+//  1. 44100 Гц, стерео, S16_LE  — основной путь (AC97, SB16 16-bit DMA);
+//  2. 44100 Гц, стерео, S8       — фолбэк (SB16 8-bit DMA; на сборках QEMU,
+//                                 где 16-битный ISA DMA не работает, драйвер
+//                                 сам отклонит S16 через SND_ERR_BADFORMAT
+//                                 после верификации старта).
 //
-//Сигнал: 440 Гц, треугольник, 3 секунды, стерео S16_LE, целочисленная
-//арифметика (без FPU и 64-битного деления). Пробуем 44.1 кГц (VRA-кодек),
-//при отказе откатываемся на 48 кГц.
+//Ожидание места в кольце и хвоста потока — с контролем ЗАСТИЛА: если
+//hw_pos не двигается ~1.5 с при непустом потоке, попытка считается
+//неудавшейся (не заблокироваться навечно на сломанном пути).
 
 #include "../../include/ustd.h"
 #include "../../include/udrv.h"
@@ -35,21 +36,83 @@
 #define SECONDS     3u
 #define AMPLITUDE   12000        //~ -14 dBFS
 #define GEN_FRAMES  256          //генерируем кусками по 256 кадров
+#define STALL_TICKS 150          //~1.5 с без прогресса = застил
+
+#define COL_OK    0x0000FF00
+#define COL_WARN  0x00FFFF00
+#define COL_ERR   0x00FF4040
 
 //step = FREQ * (2^32 / rate) — целочисленное приближение фазового шага
 #define PHASE_STEP(rate) (FREQ_HZ * (0xFFFFFFFFu / (rate)))
 
-static uint32_t sine_frame(int16_t *out, uint32_t frames, uint32_t *phase,
-                           uint32_t step)
+static uint32_t frame_bytes(uint32_t channels, uint32_t format)
 {
-    //Генерируем frames стерео-кадров треугольной волны; возврат — число
-    //записанных БАЙТ (frames * 2 канала * 2 байта)
+    return channels * (format == SND_FMT_S16_LE ? 2 : 1);
+}
+
+//Ожидание свободного места: 0 — есть bytes свободно, -1 — застил
+static int wait_space(uint32_t bytes, uint32_t *last_hw, uint32_t *stall)
+{
+    for (;;)
+    {
+        snd_uctl_t *c = audio_ctl();
+        uint32_t ahead = c->sw_pos - c->hw_pos;      //беззнаково, wrap-safe
+        if (ahead > c->ring_bytes) ahead = c->ring_bytes;
+        if (c->ring_bytes - ahead >= bytes) return 0;
+        if (c->state == SND_UST_RUNNING)
+        {
+            //застил считаем только на бегущем потоке: до START (прелоад)
+            //позиция железа законно стоит на нуле
+            if (c->hw_pos == *last_hw)
+            {
+                if (++*stall >= STALL_TICKS) return -1;
+            }
+            else
+            {
+                *stall = 0;
+                *last_hw = c->hw_pos;
+            }
+        }
+        else
+        {
+            *stall = 0;
+            *last_hw = c->hw_pos;
+        }
+        yield();
+    }
+}
+
+//Ожидание доигрывания хвоста: 0 — всё сыграно, -1 — застил
+static int wait_drain(uint32_t *last_hw, uint32_t *stall)
+{
+    for (;;)
+    {
+        snd_uctl_t *c = audio_ctl();
+        if (c->hw_pos >= c->sw_pos) return 0;
+        if (c->state != SND_UST_RUNNING) return -1;
+        if (c->hw_pos == *last_hw)
+        {
+            if (++*stall >= STALL_TICKS) return -1;
+        }
+        else
+        {
+            *stall = 0;
+            *last_hw = c->hw_pos;
+        }
+        yield();
+    }
+}
+
+//Генерация стерео-кадров S16 треугольной волны; возврат — записанные БАЙТЫ
+static uint32_t gen_s16(int16_t *out, uint32_t frames, uint32_t *phase,
+                        uint32_t step)
+{
     for (uint32_t i = 0; i < frames; i++)
     {
         uint32_t p16 = (*phase >> 16) & 0xFFFFu;
         int32_t v;
-        if (p16 < 0x8000u) v = (int32_t)(p16 - 0x4000u);      //-0x4000..0x3FFF
-        else               v = (int32_t)(0xC000u - p16);      //+0x3FFF..-0x4000
+        if (p16 < 0x8000u) v = (int32_t)(p16 - 0x4000u);
+        else               v = (int32_t)(0xC000u - p16);
         v = v * (int32_t)AMPLITUDE / 0x4000;
         *phase += step;
         int16_t s = (int16_t)v;
@@ -59,73 +122,108 @@ static uint32_t sine_frame(int16_t *out, uint32_t frames, uint32_t *phase,
     return frames * 2 * 2;
 }
 
+//Генерация стерео-кадров S8 (знаковый байт)
+static uint32_t gen_s8(int8_t *out, uint32_t frames, uint32_t *phase,
+                       uint32_t step)
+{
+    for (uint32_t i = 0; i < frames; i++)
+    {
+        uint32_t p16 = (*phase >> 16) & 0xFFFFu;
+        int32_t v;
+        if (p16 < 0x8000u) v = (int32_t)(p16 - 0x4000u);
+        else               v = (int32_t)(0xC000u - p16);
+        v = v * (int32_t)AMPLITUDE / 0x4000;
+        *phase += step;
+        int8_t s = (int8_t)(v / 128);
+        out[i * 2 + 0] = s;
+        out[i * 2 + 1] = s;
+    }
+    return frames * 2;
+}
+
+//Одна попытка: конфигурация, прелоад, START, дозапись, хвост.
+//0 — сыграно полностью; -1 — застил/отказ (поток уже остановлен)
+static int run_stream(uint32_t rate, uint32_t channels, uint32_t format,
+                      uint32_t base_y)
+{
+    uint32_t fb = frame_bytes(channels, format);
+    uint32_t step  = PHASE_STEP(rate);
+    uint32_t phase = 0;
+    uint32_t total = rate * fb * SECONDS;
+    uint32_t done  = 0;
+    uint32_t preload = audio_ctl()->buf_bytes * 4;
+    uint32_t last_hw = 0, stall = 0;
+    //static: стек задачи у плоского бина небольшой, 512 Б на кадре
+    //генератора могут вытолкнуть его за нижнюю страницу
+    static uint8_t gen_buf[GEN_FRAMES * 2];
+
+    if (audio_configure(rate, channels, format) != 0) return -1;
+
+    u_printf(16, base_y, COL_WARN, "sine: %d Hz, %d ch, %s -> playing",
+             rate, channels, format == SND_FMT_S16_LE ? "S16_LE" : "S8");
+
+    last_hw = audio_ctl()->hw_pos;
+    while (done < total)
+    {
+        uint32_t frames = (total - done) / fb;
+        if (frames > GEN_FRAMES) frames = GEN_FRAMES;
+        uint32_t n = (format == SND_FMT_S16_LE)
+                     ? gen_s16((int16_t *)gen_buf, frames, &phase, step)
+                     : gen_s8((int8_t *)gen_buf, frames, &phase, step);
+        if (wait_space(n, &last_hw, &stall) != 0) return -1;
+        audio_play(gen_buf, n);
+        done += n;
+        if (done >= preload && audio_ctl()->state == SND_UST_STOPPED)
+        {
+            if (audio_start() != 0) return -1;
+        }
+    }
+
+    if (wait_drain(&last_hw, &stall) != 0) return -1;
+    audio_stop();
+    return 0;
+}
+
 int main(int argc, char *argv[])
 {
     (void)argc; (void)argv;
 
-    u_printf(16, 200, 0x00FFFF00, "sine: searching audio driver...");
+    u_printf(16, 200, COL_WARN, "sine: searching audio driver...");
     if (audio_init() != 0)
     {
-        u_printf(16, 232, 0x00FF4040,
+        u_printf(16, 232, COL_ERR,
                  "sine: no audio driver (drv_open(\"sound\") failed)");
         return 1;
     }
 
     snd_uctl_t *ctl = audio_ctl();
-    u_printf(16, 232, 0x00FFFF00,
-             "sine: ring=%d bytes, buf=%d x%d, %d ch",
-             ctl->ring_bytes, ctl->buf_bytes, ctl->nbufs, ctl->channels);
-
-    //44.1 кГц стерео; если кодек не умеет VRA — откат на 48 кГц
-    uint32_t rate = 44100;
-    if (audio_configure(rate, 2, SND_FMT_S16_LE) != 0)
-    {
-        rate = 48000;
-        if (audio_configure(rate, 2, SND_FMT_S16_LE) != 0)
-        {
-            u_printf(16, 264, 0x00FF4040, "sine: configure failed");
-            audio_shutdown();
-            return 1;
-        }
-    }
-    u_printf(16, 264, 0x00FFFF00, "sine: configured %d Hz, master volume 80", rate);
+    u_printf(16, 232, COL_WARN, "sine: ring=%d bytes, buf=%d x%d",
+             ctl->ring_bytes, ctl->buf_bytes, ctl->nbufs);
 
     audio_volume(SND_MIX_CH_MASTER, 80, 80);
 
-    //Генерация и воспроизведение: audio_play сама режет данные на куски,
-    //копирует в кольцо и двигает sw_pos. Сначала прелоад — четыре буфера,
-    //чтобы DMA стартовал с запасом, затем START и дозапись на ходу.
-    uint32_t step  = PHASE_STEP(rate);
-    uint32_t phase = 0;
-    uint32_t total = rate * audio_frame_bytes() * SECONDS;
-    uint32_t done  = 0;
-    int16_t  buf[GEN_FRAMES * 2];
-
-    uint32_t preload = ctl->buf_bytes * 4;
-    while (done < total)
+    //Попытка 1: S16_LE стерео (основной путь)
+    if (run_stream(44100, 2, SND_FMT_S16_LE, 264) == 0)
     {
-        uint32_t frames = (total - done) / audio_frame_bytes();
-        if (frames > GEN_FRAMES) frames = GEN_FRAMES;
-        uint32_t n = sine_frame(buf, frames, &phase, step);
-        audio_play(buf, n);
-        done += n;
-        if (done >= preload && ctl->state == SND_UST_STOPPED)
-        {
-            if (audio_start() != 0)
-            {
-                u_printf(16, 296, 0x00FF4040, "sine: START failed");
-                audio_shutdown();
-                return 1;
-            }
-        }
+        u_printf(16, 328, COL_OK, "sine: done (S16_LE). underruns=%d",
+                 audio_ctl()->underruns);
+        audio_shutdown();
+        return 0;
     }
 
-    audio_drain();
+    //Попытка 2: S8 стерео (8-битный DMA)
+    u_printf(16, 296, COL_WARN,
+             "sine: S16 path stalled, falling back to S8...");
     audio_stop();
+    if (run_stream(44100, 2, SND_FMT_S8, 328) == 0)
+    {
+        u_printf(16, 392, COL_OK, "sine: done (S8 fallback). underruns=%d",
+                 audio_ctl()->underruns);
+        audio_shutdown();
+        return 0;
+    }
 
-    u_printf(16, 296, 0x0000FF00, "sine: done. underruns=%d overruns=%d",
-             ctl->underruns, ctl->overruns);
-
+    u_printf(16, 424, COL_ERR, "sine: playback failed");
     audio_shutdown();
-    return 0;
+    return 1;
 }

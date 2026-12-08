@@ -41,12 +41,13 @@
 #include <stdbool.h>
 
 #include "drivers/include_drivers/driver_sound_layer.h"
+#include "drivers/include_drivers/drv_config.h"
 #include "include-kernel/sound_layer.h"
-#include "drivers/include_drivers/drv_format.h"
 #include "include-kernel/kernel_heap.h"
 #include "include-kernel/isr.h"
 #include "include-kernel/lib.h"
 #include "include-kernel/kconsole.h"
+#include "include-kernel/config.h"
 #include "include-kernel/use_drivers.h"
 #include "include-kernel/drv_user.h"
 
@@ -66,6 +67,21 @@ static uint32_t snd_layer_get_ticks(void)
 
 //Внедрение ядерного рантайма
 
+//Ядерная реализация drv_cfg_api_t: указатели прямо на config.c — сигнатуры
+//совпадают с drv_config.h. Так любой звуковой драйвер читает свой
+///config/drivers/<имя>.cfg, не имея собственного доступа к VFS
+static const drv_cfg_api_t kernel_cfg_api =
+{
+    .version      = DRV_CFG_ABI_VERSION,
+    .priv         = 0,
+    .open         = cfg_open,
+    .close        = cfg_close,
+    .read_string  = cfg_read_string,
+    .read_int     = cfg_read_int,
+    .read_bool    = cfg_read_bool,
+    .read_hex     = cfg_read_hex,
+};
+
 static void snd_inject_runtime(snd_driver_t *drv)
 {
     if (!drv->malloc_ptr)    drv->malloc_ptr    = kmalloc;
@@ -76,15 +92,19 @@ static void snd_inject_runtime(snd_driver_t *drv)
     if (!drv->dma_alloc_ptr) drv->dma_alloc_ptr = kernel_usb_dma_alloc;
     if (!drv->dma_free_ptr)  drv->dma_free_ptr  = kernel_usb_dma_free;
     if (!drv->printf_ptr)    drv->printf_ptr    = kprintf;
+    //Универсальное конфигурирование: /config/drivers/<имя>.cfg
+    if (!drv->cfg_api)       drv->cfg_api       = &kernel_cfg_api;
 }
 
 //Публикация активного драйвера под алиасом "sound" в реестре менеджера.
 //Повторная регистрация того же имени обновляет запись (drv_user.c),
 //поэтому смена активного драйвера просто переопределяет алиас.
 //Драйвер без user_api алиас снимает: универсального Ring 3-интерфейса нет.
+//Драйвер с ненулевым debug1 (SND_DIAG_*: детект не прошел) алиас тоже
+//не получает: железа под ним нет, Ring 3 должен видеть живое устройство.
 static void sound_layer_publish_active(void)
 {
-    if (snd_active && snd_active->user_api)
+    if (snd_active && snd_active->user_api && snd_active->debug1 == SND_DIAG_OK)
         drv_user_register(SND_ACTIVE_NAME, DESCR_SOUND_DRIVER, snd_active->user_api);
     else
         drv_user_unregister(SND_ACTIVE_NAME);
@@ -107,18 +127,33 @@ int sound_layer_register_driver(snd_driver_t *drv)
         if (snd_registry[i] == drv) return SND_ERR_BUSY;
     if (snd_driver_count >= SND_DRIVERS_MAX) return SND_ERR_NOMEM;
 
+    //Внедряем рантайм и даем драйверу поздний ход: late_init читает
+    //свой /config/drivers/<имя>.cfg через cfg_api и завершает детект —
+    //заполняет pcm/mixer/debug1/debug2/longname. Только после этого
+    //решаем, годится ли драйвер в реестр
     snd_inject_runtime(drv);
+    if (drv->late_init)
+    {
+        int lrc = drv->late_init(drv->priv);
+        (void)lrc;   //успех/отказ драйвер выражает заполненностью pcm/mixer
+    }
+    if (!drv->pcm && !drv->mixer && !drv->user_api) return SND_ERR_BADARG;
+
     snd_registry[snd_driver_count++] = drv;
 
     //Драйвер с пользовательским ioctl-интерфейсом появляется в реестре
     //менеджера драйверов (drv_user.c) под своим именем: Ring 3 может
-    //открыть конкретное железо через SYS_DRV_OPEN(drv->name)
+    //открыть конкретное железо через SYS_DRV_OPEN(drv->name) — в том
+    //числе и драйвер с ненулевым debug1 (спросить карточку/диагностику)
     if (drv->user_api)
         drv_user_register(drv->name, DESCR_SOUND_DRIVER, drv->user_api);
 
-    //автопереключение: нет активного или новый не менее приоритетный —
-    //заодно переопределяем алиас "sound"
-    if (!snd_active || drv->priority >= snd_active->priority)
+    //автопереключение: нет активного, или новый не менее приоритетный
+    //И с найденным железом (debug1 == SND_DIAG_OK) — заодно
+    //переопределяем алиас "sound". Драйвер без железа (например sb16
+    //на машине без SB16) регистрируется, но активным не становится
+    if (drv->debug1 == SND_DIAG_OK &&
+        (!snd_active || drv->priority >= snd_active->priority))
     {
         snd_active = drv;
         sound_layer_publish_active();

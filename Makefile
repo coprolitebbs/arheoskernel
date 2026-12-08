@@ -84,17 +84,20 @@ USB_OBJS     := $(BIN)/usb_start.o $(BIN)/usb_core.o $(BIN)/usb_uhci.o \
                 $(BIN)/drv_ports_io.o $(BIN)/dlib.o
 AC97_OBJS    := $(BIN)/ac97_start.o $(BIN)/ac97_driver.o \
                 $(BIN)/drv_ports_io.o $(BIN)/dlib.o
+SB16_OBJS    := $(BIN)/sb16_start.o $(BIN)/sb16_driver.o \
+                $(BIN)/drv_ports_io.o $(BIN)/dlib.o
 
 DRIVER_ELFS := $(BIN)/fb_driver.elf $(BIN)/vesa_fb.elf $(BIN)/fat12_driver.elf \
                $(BIN)/ext2_driver.elf $(BIN)/kbd_driver.elf $(BIN)/block_driver.elf \
-               $(BIN)/usb_driver.elf $(BIN)/ac97.elf
+               $(BIN)/usb_driver.elf $(BIN)/ac97.elf $(BIN)/sb16.elf
 
 # User-space flat-bin
 FLAT_BINS := $(BIN)/hello.bin $(BIN)/vfs_test.bin $(BIN)/ucat.bin \
              $(BIN)/kb_check.bin $(BIN)/allocram.bin \
              $(BIN)/chorus.bin $(BIN)/halt.bin $(BIN)/cat.bin $(BIN)/ls.bin \
              $(BIN)/free.bin $(BIN)/touch.bin $(BIN)/rm.bin $(BIN)/mkdir.bin \
-             $(BIN)/rmdir.bin $(BIN)/setbg.bin $(BIN)/beep.bin $(BIN)/sine.bin
+             $(BIN)/rmdir.bin $(BIN)/setbg.bin $(BIN)/beep.bin $(BIN)/sine.bin \
+             $(BIN)/sbconfig.bin
 
 # User-space ELF
 USER_ELFS := $(BIN)/arr_test.elf $(BIN)/sc_test.elf $(BIN)/sekhmet.elf \
@@ -274,6 +277,12 @@ $(BIN)/ac97_driver.o: drivers/ac97_driver/ac97_driver.c | $(BIN)
 $(BIN)/ac97_start.o: drivers/ac97_driver/ac97_start.asm | $(BIN)
 	$(NASM) -f elf32 $< -o $@
 
+# SB16 audio
+$(BIN)/sb16_driver.o: drivers/sb16_driver/sb16_driver.c | $(BIN)
+	$(CC) $(DRVFLAGS) -c $< -o $@
+$(BIN)/sb16_start.o: drivers/sb16_driver/sb16_start.asm | $(BIN)
+	$(NASM) -f elf32 $< -o $@
+
 # ============================================================================
 # Линковка драйверов
 # ============================================================================
@@ -300,6 +309,9 @@ $(BIN)/usb_driver.elf: $(USB_OBJS) drivers/userspace_driver.ld
 
 $(BIN)/ac97.elf: $(AC97_OBJS) drivers/userspace_driver.ld
 	$(LD) $(DRIVER_LDFLAGS) -T drivers/userspace_driver.ld $(AC97_OBJS) -o $@
+
+$(BIN)/sb16.elf: $(SB16_OBJS) drivers/userspace_driver.ld
+	$(LD) $(DRIVER_LDFLAGS) -T drivers/userspace_driver.ld $(SB16_OBJS) -o $@
 
 # ============================================================================
 # User-space — объектные файлы (библиотеки)
@@ -400,6 +412,11 @@ $(BIN)/u_sine.o: userspace/examples/sine/sine.c | $(BIN)
 $(BIN)/u_sine_elf.o: userspace/examples/sine/sine.c | $(BIN)
 	$(CC) $(USER_CCFLAGS_ELF) -c $< -o $@
 
+$(BIN)/u_sbconfig.o: userspace/examples/sbconfig/sbconfig.c | $(BIN)
+	$(CC) $(USER_CCFLAGS) -c $< -o $@
+$(BIN)/u_sbconfig_elf.o: userspace/examples/sbconfig/sbconfig.c | $(BIN)
+	$(CC) $(USER_CCFLAGS_ELF) -c $< -o $@
+
 $(BIN)/u_touch.o: $(SPROCS)/touch/touch.c | $(BIN)
 	$(CC) $(USER_CCFLAGS) -c "$<" -o "$@"
 
@@ -475,6 +492,8 @@ $(BIN)/beep.bin: $(BIN)/u_std.o $(BIN)/u_udrv.o $(BIN)/u_beep.o
 	$(FLATBIN_LD) $^ -o $@
 $(BIN)/sine.bin: $(BIN)/u_std.o $(BIN)/u_udrv.o $(BIN)/u_uaudio.o $(BIN)/u_sine.o
 	$(FLATBIN_LD) $^ -o $@
+$(BIN)/sbconfig.bin: $(BIN)/u_std.o $(BIN)/u_udrv.o $(BIN)/u_sbconfig.o
+	$(FLATBIN_LD) $^ -o $@
 $(BIN)/sine.elf: $(BIN)/u_std_elf.o $(BIN)/u_udrv_elf.o $(BIN)/u_uaudio_elf.o $(BIN)/u_sine_elf.o
 	$(LD) $(USER_LDFLAGS_ELF) $^ -o $@
 $(BIN)/touch.bin: $(BIN)/u_std.o $(BIN)/u_touch.o
@@ -536,6 +555,7 @@ define create_fat_image
 	mcopy -i "$1" $(BIN)/kbd_driver.elf ::/ADRV/KBDPS2.DRV; \
 	mcopy -i "$1" $(BIN)/vesa_fb.elf ::/ADRV/VESA.DRV; \
 	mcopy -i "$1" $(BIN)/ac97.elf ::/ADRV/AC97.DRV; \
+	if [ "$2" -eq 1440 ]; then mcopy -i "$1" $(BIN)/sb16.elf ::/ADRV/SB16.DRV; fi; \
 	mmd -i "$1" ::/USBIN; \
 	mmd -i "$1" ::/BIN; \
 	mcopy -i "$1" $(BIN)/sekhmet.elf ::/BIN/; \
@@ -543,6 +563,7 @@ define create_fat_image
 	mcopy -i "$1" $(BIN)/chorus.bin ::/BIN/; \
 	mcopy -i "$1" $(BIN)/cat.bin ::/BIN/; \
 	mcopy -i "$1" $(BIN)/beep.bin ::/BIN/BEEP.BIN; \
+	mcopy -i "$1" $(BIN)/sbconfig.bin ::/BIN/SBCONFIG.BIN; \
 	if [ "$2" -eq 1440 ]; then mcopy -i "$1" $(BIN)/sine.bin ::/BIN/SINE.BIN; fi; \
 	mcopy -i "$1" $(BIN)/ls.bin ::/BIN/; \
 	mcopy -i "$1" $(BIN)/free.bin ::/BIN/; \
@@ -562,11 +583,13 @@ define create_fat_image
 	mmd -i "$1" ::/CONFIG/SEKHMET; \
 	mmd -i "$1" ::/CONFIG/IMG; \
 	mmd -i "$1" ::/CONFIG/LOCALES; \
+	mmd -i "$1" ::/CONFIG/DRIVERS; \
 	mcopy -i "$1" userspace/filesystem/config/boot/boot.cfg ::/CONFIG/BOOT/BOOT.CFG; \
 	mcopy -i "$1" userspace/filesystem/config/sekhmet/config.cfg ::/CONFIG/SEKHMET/CONFIG.CFG; \
 	mcopy -i "$1" userspace/filesystem/config/sekhmet/sekhmet.hlp ::/CONFIG/SEKHMET/SEKHMET.HLP; \
 	mcopy -i "$1" userspace/filesystem/config/locales/en.cfg ::/CONFIG/LOCALES/EN.CFG; \
 	mcopy -i "$1" userspace/filesystem/config/locales/ru.cfg ::/CONFIG/LOCALES/RU.CFG; \
+	mcopy -i "$1" userspace/filesystem/config/drivers/sb16.cfg ::/CONFIG/DRIVERS/SB16.CFG; \
 	dd if="$4" of="$1" conv=notrunc 2>/dev/null
 endef
 
@@ -626,6 +649,7 @@ $(OUT)/hdd_ext2.img: $(HDD_DEPS) | $(OUT)
 	$(E2MKDIR) $(TMPEXT):/config/sekhmet; \
 	$(E2MKDIR) $(TMPEXT):/config/img; \
 	$(E2MKDIR) $(TMPEXT):/config/locales; \
+	$(E2MKDIR) $(TMPEXT):/config/drivers; \
 	$(E2CP) userspace/filesystem/config/boot/boot.cfg               $(TMPEXT):/config/boot/boot.cfg; \
 	$(E2CP) userspace/filesystem/config/sekhmet/config.cfg          $(TMPEXT):/config/sekhmet/config.cfg; \
 	$(E2CP) userspace/filesystem/config/sekhmet/sekhmet.hlp         $(TMPEXT):/config/sekhmet/sekhmet.hlp; \
@@ -633,6 +657,7 @@ $(OUT)/hdd_ext2.img: $(HDD_DEPS) | $(OUT)
 	$(E2CP) userspace/filesystem/config/img/ewall.png               $(TMPEXT):/config/img/ewall.png; \
 	$(E2CP) userspace/filesystem/config/locales/en.cfg              $(TMPEXT):/config/locales/en.cfg; \
 	$(E2CP) userspace/filesystem/config/locales/ru.cfg              $(TMPEXT):/config/locales/ru.cfg; \
+	$(E2CP) userspace/filesystem/config/drivers/sb16.cfg            $(TMPEXT):/config/drivers/sb16.cfg; \
 	dd if=$(BIN)/boot_hdd.bin of="$@" conv=notrunc 2>/dev/null; \
 	dd if=$(BIN)/hddld.bin of="$@" bs=512 seek=1 conv=notrunc 2>/dev/null; \
 	dd if=$(TMPEXT) of="$@" bs=512 seek=64 conv=notrunc 2>/dev/null; \

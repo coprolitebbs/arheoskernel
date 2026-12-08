@@ -158,6 +158,10 @@ nasm -f elf32 drivers/usb_driver/usb_start.asm -o bin/usb_start.o
 $CC $DRVFLAGS -fno-pie -c drivers/ac97_driver/ac97_driver.c -o bin/ac97_driver.o
 nasm -f elf32 drivers/ac97_driver/ac97_start.asm -o bin/ac97_start.o
 
+# sb16 audio driver (Sound Blaster 16: QEMU -device sb16, Geode GX1/VSA)
+$CC $DRVFLAGS -fno-pie -c drivers/sb16_driver/sb16_driver.c -o bin/sb16_driver.o
+nasm -f elf32 drivers/sb16_driver/sb16_start.asm -o bin/sb16_start.o
+
 #Линковка драйверов
 $LD -m elf_i386 --no-warn-rwx-segments --emit-relocs -T drivers/userspace_driver.ld bin/fb_start.o \
 bin/fb_driver.o bin/dlib.o bin/d_font.o -o bin/fb_driver.elf
@@ -196,6 +200,9 @@ bin/usb_start.o bin/usb_core.o bin/usb_uhci.o bin/usb_msc.o bin/usb_ehci.o bin/u
 
 $LD -m elf_i386 --no-warn-rwx-segments --emit-relocs -T drivers/userspace_driver.ld \
 bin/ac97_start.o bin/ac97_driver.o bin/drv_ports_io.o bin/dlib.o -o bin/ac97.elf
+
+$LD -m elf_i386 --no-warn-rwx-segments --emit-relocs -T drivers/userspace_driver.ld \
+bin/sb16_start.o bin/sb16_driver.o bin/drv_ports_io.o bin/dlib.o -o bin/sb16.elf
 
 
 #Линковка ядра
@@ -273,11 +280,12 @@ $CC $USER_CCFLAGS_ELF -c userspace/examples/gputest/gputest.c -o bin/u_gputest.o
 #он линкуется в mtest.elf ниже
 $CC $USER_CCFLAGS_ELF -c userspace/examples/mouse_test/mtest.c -o bin/u_mtest.o
 #beep — тест ioctl-интерфейса драйверов на AC97 (приватный AC97_OP_GET_INFO + универсальные SND_UOP_*)
-$CC $USER_CCFLAGS -c userspace/examples/beep/beep.c -o bin/u_beep.o
-$CC $USER_CCFLAGS_ELF -c userspace/examples/beep/beep.c -o bin/u_beep_elf.o
+#$CC $USER_CCFLAGS -c userspace/examples/beep/beep.c -o bin/u_beep.o
+$CC $USER_CCFLAGS_ELF -c userspace/examples/beep/beep.c -o bin/u_beep.o
 #sine — демонстрация общей аудио-библиотеки (uaudio): без привязки к железу
-$CC $USER_CCFLAGS -c userspace/examples/sine/sine.c -o bin/u_sine.o
-$CC $USER_CCFLAGS_ELF -c userspace/examples/sine/sine.c -o bin/u_sine_elf.o
+#$CC $USER_CCFLAGS -c userspace/examples/sine/sine.c -o bin/u_sine.o
+$CC $USER_CCFLAGS_ELF -c userspace/examples/sine/sine.c -o bin/u_sine.o
+
 
 #Утилиты
 #Командный процессор sekhmet
@@ -321,7 +329,8 @@ $CC $USER_CCFLAGS_ELF -c "userspace/system procs/arcom/fm_ui.c" -o bin/u_arcom_u
 $CC $USER_CCFLAGS_ELF -c "userspace/system procs/arcom/fm_core.c" -o bin/u_arcom_core.o
 $CC $USER_CCFLAGS_ELF -c "userspace/system procs/arcom/arheos/fm_arheos.c" -o bin/u_arcom_ah.o
 $CC $USER_CCFLAGS_ELF -c "userspace/system procs/arcom/arheos/main_arheos.c" -o bin/u_arcom_am.o
-
+#sbconfig — настройка SB16 из Ring 3: карточка драйвера + /config/drivers/sb16.cfg
+$CC $USER_CCFLAGS_ELF -c "userspace/system procs/sbconfig/sbconfig.c" -o bin/u_sbconfig.o
 
 
 # Линк flat-бинарника без ELF-заголовков
@@ -365,6 +374,8 @@ $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_lib_elf.o bin/u_df.o -o bin/df.elf
 $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_memory_elf.o bin/u_lib_elf.o bin/u_arcom_ui.o bin/u_arcom_core.o bin/u_arcom_ah.o bin/u_arcom_am.o -o bin/arcom.elf
 $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_udrv_elf.o bin/u_beep_elf.o -o bin/beep.elf
 $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_udrv_elf.o bin/u_uaudio_elf.o bin/u_sine_elf.o -o bin/sine.elf
+#Sound blaster config
+$LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_udrv_elf.o bin/u_sbconfig.o -o bin/sbconfig.elf
 
 #clear
 #rm -f bin/*.o
@@ -401,7 +412,12 @@ create_fat_image() {
     mcopy -i "$IMG" bin/vesa_fb.elf ::/ADRV/VESA.DRV
     mcopy -i "$IMG" bin/geodegx.elf ::/ADRV/GEODEGX.DRV
     mcopy -i "$IMG" bin/mouse_driver.elf ::/ADRV/MOUSE.DRV
-    mcopy -i "$IMG" bin/ac97.elf ::/ADRV/AC97.DRV
+    #mcopy -i "$IMG" bin/ac97.elf ::/ADRV/AC97.DRV
+    #sb16.drv ~23K — на 720K не влезает (как beep/sine), только 1440K;
+    #на 720K boot.cfg напечатает "Driver sb16.drv not found" и продолжит
+    #if [ "$SIZE" -eq 1440 ]; then
+        #mcopy -i "$IMG" bin/sb16.elf ::/ADRV/SB16.DRV
+    #fi
     #пользовательские программы
     mmd -i "$IMG" ::/USBIN
     #mcopy -i "$IMG" bin/hello.bin ::/USBIN/
@@ -418,6 +434,11 @@ create_fat_image() {
     #if [ "$SIZE" -eq 1440 ]; then
         #mcopy -i "$IMG" bin/beep.bin ::/BIN/BEEP.BIN
         #mcopy -i "$IMG" bin/sine.bin ::/BIN/SINE.BIN
+    #fi
+    #sbconfig — настройка SB16 (args работают при запуске из kconsole);
+    #на 720K может не влезть — как beep/sine, только 1440K
+    #if [ "$SIZE" -eq 1440 ]; then
+        #mcopy -i "$IMG" bin/sbconfig.bin ::/BIN/SBCONFIG.BIN
     #fi
     #mcopy -i "$IMG" bin/hello.bin ::/BIN/
     mcopy -i "$IMG" bin/chorus.bin ::/BIN/
@@ -443,12 +464,14 @@ create_fat_image() {
     mmd -i "$IMG" ::/CONFIG/SEKHMET
     mmd -i "$IMG" ::/CONFIG/IMG
     mmd -i "$IMG" ::/CONFIG/LOCALES
+    mmd -i "$IMG" ::/CONFIG/DRIVERS
 
     mcopy -i "$IMG" userspace/filesystem/config/boot/boot.cfg ::/CONFIG/BOOT/BOOT.CFG
     mcopy -i "$IMG" userspace/filesystem/config/sekhmet/config.cfg ::/CONFIG/SEKHMET/CONFIG.CFG
     mcopy -i "$IMG" userspace/filesystem/config/sekhmet/sekhmet.hlp ::/CONFIG/SEKHMET/SEKHMET.HLP
     mcopy -i "$IMG" userspace/filesystem/config/locales/en.cfg ::/CONFIG/LOCALES/EN.CFG
     mcopy -i "$IMG" userspace/filesystem/config/locales/ru.cfg ::/CONFIG/LOCALES/RU.CFG
+    #mcopy -i "$IMG" userspace/filesystem/config/drivers/sb16.cfg ::/CONFIG/DRIVERS/SB16.CFG
     #mcopy -i "$IMG" userspace/filesystem/config/img/sekhmet.tga ::/CONFIG/IMG/SEKHMET.TGA
 
 
@@ -457,7 +480,7 @@ create_fat_image() {
 
 }
 
-create_fat_image output/fat12_720.img 720 bin/boot_720.bin
+#LOCBUILD create_fat_image output/fat12_720.img 720 bin/boot_720.bin
 create_fat_image output/fat12_1440.img 1440 bin/boot_1440.bin
 
 #rm -rf tmp_fat12
@@ -521,6 +544,7 @@ e2cp bin/vesa_fb.elf tmp_ext2.img:/adrv/vesa.drv
 e2cp bin/geodegx.elf tmp_ext2.img:/adrv/geodegx.drv
 e2cp bin/mouse_driver.elf tmp_ext2.img:/adrv/mouse.drv
 e2cp bin/ac97.elf tmp_ext2.img:/adrv/ac97.drv
+e2cp bin/sb16.elf tmp_ext2.img:/adrv/sb16.drv
 
 e2mkdir tmp_ext2.img:/usbin
 e2mkdir tmp_ext2.img:/bin
@@ -556,6 +580,8 @@ e2cp bin/arfetch.elf tmp_ext2.img:/bin/arfetch.elf
 e2cp bin/df.elf tmp_ext2.img:/bin/df.elf
 e2cp bin/arcom.elf tmp_ext2.img:/bin/arcom.elf
 e2cp bin/graphinfo.elf tmp_ext2.img:/bin/grinfo.elf
+e2cp bin/sbconfig.elf tmp_ext2.img:/bin/sbconfig.elf
+
 
 
 e2mkdir tmp_ext2.img:/config
@@ -572,6 +598,8 @@ e2cp userspace/filesystem/config/img/ewall.png tmp_ext2.img:/config/img/ewall.pn
 #e2cp userspace/filesystem/config/img/ewall.tga tmp_ext2.img:/config/img/ewall.tga
 e2cp userspace/filesystem/config/locales/en.cfg tmp_ext2.img:/config/locales/en.cfg
 e2cp userspace/filesystem/config/locales/ru.cfg tmp_ext2.img:/config/locales/ru.cfg
+e2mkdir tmp_ext2.img:/config/drivers
+e2cp userspace/filesystem/config/drivers/sb16.cfg tmp_ext2.img:/config/drivers/sb16.cfg
 
 
 # ---- Запись загрузчиков в HDD ----

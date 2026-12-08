@@ -467,24 +467,31 @@ int load_additional_drivers(cfg_file_t *cfg)
                 if (!sdrv || (!sdrv->pcm && !sdrv->mixer && !sdrv->user_api))
                 {
                     res = DRV_STATUS_LOAD_ERROR;
-                    //Расшифровка diag-кодов детекта (snd_driver_t->debug1,
-                    //заполняются в driver_main до пришивки рантайма —
-                    //по образцу MPST_* драйвера мыши)
+                    //Расшифровка diag-кодов детекта (snd_driver_t->debug1 =
+                    //SND_DIAG_* из driver_sound_layer.h; заполнение в
+                    //driver_main/late_init по образцу MPST_* драйвера мыши).
+                    //Загрузку НЕ прерываем: с двумя звуковыми драйверами
+                    //(ac97 + sb16) отсутствие одного из них — штатная
+                    //ситуация, его просто нет на этой машине
                     if (sdrv)
                     {
                         switch (sdrv->debug1)
                         {
-                        case 1:  //AC97_DIAG_NO_PCI
-                            load_screen_add_string("SND %s: no PCI audio controller (class 0x0401)", drv_name);
+                        case SND_DIAG_NO_HW:
+                            load_screen_add_string("SND %s: audio hardware not found (addr=%x)",
+                                                   drv_name, sdrv->debug2);
                             break;
-                        case 2:  //AC97_DIAG_NOT_IO
-                            load_screen_add_string("SND %s: BAR0/BAR1 not IO (bar0=%x)", drv_name, sdrv->debug2);
+                        case SND_DIAG_BAD_RESOURCE:
+                            load_screen_add_string("SND %s: bad IO resource (val=%x)",
+                                                   drv_name, sdrv->debug2);
                             break;
-                        case 3:  //AC97_DIAG_CODEC_NOT_READY
-                            load_screen_add_string("SND %s: codec not ready (GLOB_STA=%x)", drv_name, sdrv->debug2);
+                        case SND_DIAG_NOT_READY:
+                            load_screen_add_string("SND %s: hardware not ready (val=%x)",
+                                                   drv_name, sdrv->debug2);
                             break;
-                        case 4:  //AC97_DIAG_CODEC_PROBE
-                            load_screen_add_string("SND %s: codec probe failed (ID=%x)", drv_name, sdrv->debug2);
+                        case SND_DIAG_PROBE_FAILED:
+                            load_screen_add_string("SND %s: hardware probe failed (val=%x)",
+                                                   drv_name, sdrv->debug2);
                             break;
                         default:
                             load_screen_add_string("Sound Driver load error");
@@ -495,12 +502,18 @@ int load_additional_drivers(cfg_file_t *cfg)
                     {
                         load_screen_add_string("Sound Driver load error");
                     }
-                    for(;;);
+                    com_puts("[SND] ");
+                    com_puts(drv_name);
+                    com_puts(" detect failed\n");
                 }
                 else
                 {
                     int snd_reg = sound_layer_register_driver(sdrv);
-                    load_screen_add_string("SND: %s registered (res=%d)", drv_name, snd_reg);
+                    //longname печатаем всегда: живой драйвер показывает
+                    //найденное железо ("SB16 DSP 4.5 @220h ..."), а
+                    //зарегистрированный без железа (user_api без pcm/mixer,
+                    //ненулевой debug1) — причину, почему алиас "sound" не его
+                    load_screen_add_string("SND: %s -> %s", drv_name, sdrv->longname);
                     com_puts("[SND] registered res=");
                     com_puthex(snd_reg);
                     com_puts(")\n");
