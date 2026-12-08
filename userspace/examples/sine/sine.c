@@ -29,6 +29,11 @@
 //Ожидание места в кольце и хвоста потока — с контролем ЗАСТИЛА: если
 //hw_pos не двигается ~1.5 с при непустом потоке, попытка считается
 //неудавшейся (не заблокироваться навечно на сломанном пути).
+//
+//Вывод — КОНСОЛЬНЫЙ printf (STDOUT через syscall), а не u_printf:
+//u_printf рисует текст по фиксированным координатам экрана, и при
+//повторных запусках старые надписи перемешиваются с новыми. printf
+//печатает в текстовую консоль со скроллом — мусора на экране нет.
 
 #include "../../include/ustd.h"
 #include "../../include/udrv.h"
@@ -39,10 +44,6 @@
 #define AMPLITUDE   12000        //~ -14 dBFS
 #define GEN_FRAMES  256          //генерируем кусками по 256 кадров
 #define STALL_TICKS 150          //~1.5 с без прогресса = застил
-
-#define COL_OK    0x0000FF00
-#define COL_WARN  0x00FFFF00
-#define COL_ERR   0x00FF4040
 
 //step = FREQ * (2^32 / rate) — целочисленное приближение фазового шага
 #define PHASE_STEP(rate) (FREQ_HZ * (0xFFFFFFFFu / (rate)))
@@ -169,8 +170,7 @@ static uint32_t gen_s8(int8_t *out, uint32_t frames, uint32_t *phase,
 
 //Одна попытка: конфигурация, прелоад, START, дозапись, хвост.
 //0 — сыграно полностью; -1 — застил/отказ (поток уже остановлен)
-static int run_stream(uint32_t rate, uint32_t channels, uint32_t format,
-                      uint32_t base_y)
+static int run_stream(uint32_t rate, uint32_t channels, uint32_t format)
 {
     uint32_t fb = frame_bytes(channels, format);
     uint32_t step  = PHASE_STEP(rate);
@@ -190,8 +190,8 @@ static int run_stream(uint32_t rate, uint32_t channels, uint32_t format,
 
     if (audio_configure(rate, channels, format) != 0) return -1;
 
-    u_printf(16, base_y, COL_WARN, "sine: %d Hz, %d ch, %s -> playing",
-             rate, channels, format == SND_FMT_S16_LE ? "S16_LE" : "S8");
+    printf("sine: %d Hz, %d ch, %s -> playing\n",
+           rate, channels, format == SND_FMT_S16_LE ? "S16_LE" : "S8");
 
     last_hw = audio_ctl()->hw_pos;
     while (done < total)
@@ -224,55 +224,52 @@ int main(int argc, char *argv[])
 {
     (void)argc; (void)argv;
 
-    u_printf(16, 200, COL_WARN, "sine: searching audio driver...");
+    printf("sine: searching audio driver...\n");
     if (audio_init() != 0)
     {
-        u_printf(16, 232, COL_ERR,
-                 "sine: no audio driver (drv_open(\"sound\") failed)");
+        printf("sine: no audio driver (drv_open(\"sound\") failed)\n");
         return 1;
     }
 
     snd_uctl_t *ctl = audio_ctl();
-    u_printf(16, 232, COL_WARN, "sine: ring=%d bytes, buf=%d x%d",
-             ctl->ring_bytes, ctl->buf_bytes, ctl->nbufs);
+    printf("sine: ring=%d bytes, buf=%d x%d\n",
+           ctl->ring_bytes, ctl->buf_bytes, ctl->nbufs);
 
     audio_volume(SND_MIX_CH_MASTER, 80, 80);
 
     //Попытка 1: S16_LE стерео (основной путь)
-    if (run_stream(44100, 2, SND_FMT_S16_LE, 264) == 0)
+    if (run_stream(44100, 2, SND_FMT_S16_LE) == 0)
     {
-        u_printf(16, 328, COL_OK, "sine: done (S16_LE stereo). underruns=%d",
-                 audio_ctl()->underruns);
+        printf("sine: done (S16_LE stereo). underruns=%d\n",
+               audio_ctl()->underruns);
         audio_shutdown();
         return 0;
     }
 
     //Попытка 2: S16_LE моно (QEMU 10.x не принимает данные стерео-голоса,
     //моно-конверсия работает; мертвую комбинацию драйвер отклонит сразу)
-    u_printf(16, 296, COL_WARN,
-             "sine: S16 stereo stalled, trying mono...");
+    printf("sine: S16 stereo stalled, trying mono...\n");
     audio_stop();
-    if (run_stream(44100, 1, SND_FMT_S16_LE, 328) == 0)
+    if (run_stream(44100, 1, SND_FMT_S16_LE) == 0)
     {
-        u_printf(16, 392, COL_OK, "sine: done (S16_LE mono). underruns=%d",
-                 audio_ctl()->underruns);
+        printf("sine: done (S16_LE mono). underruns=%d\n",
+               audio_ctl()->underruns);
         audio_shutdown();
         return 0;
     }
 
     //Попытка 3: S8 стерео (8-битный DMA)
-    u_printf(16, 360, COL_WARN,
-             "sine: S16 mono stalled, falling back to S8...");
+    printf("sine: S16 mono stalled, falling back to S8...\n");
     audio_stop();
-    if (run_stream(44100, 2, SND_FMT_S8, 392) == 0)
+    if (run_stream(44100, 2, SND_FMT_S8) == 0)
     {
-        u_printf(16, 424, COL_OK, "sine: done (S8 fallback). underruns=%d",
-                 audio_ctl()->underruns);
+        printf("sine: done (S8 fallback). underruns=%d\n",
+               audio_ctl()->underruns);
         audio_shutdown();
         return 0;
     }
 
-    u_printf(16, 424, COL_ERR, "sine: playback failed");
+    printf("sine: playback failed\n");
     audio_shutdown();
     return 1;
 }

@@ -280,11 +280,16 @@ $CC $USER_CCFLAGS_ELF -c userspace/examples/gputest/gputest.c -o bin/u_gputest.o
 #он линкуется в mtest.elf ниже
 $CC $USER_CCFLAGS_ELF -c userspace/examples/mouse_test/mtest.c -o bin/u_mtest.o
 #beep — тест ioctl-интерфейса драйверов на AC97 (приватный AC97_OP_GET_INFO + универсальные SND_UOP_*)
-#$CC $USER_CCFLAGS -c userspace/examples/beep/beep.c -o bin/u_beep.o
-$CC $USER_CCFLAGS_ELF -c userspace/examples/beep/beep.c -o bin/u_beep.o
+#ВНИМАНИЕ: имя объекта должно СОВПАДАТЬ со строкой линковки beep.elf ниже
+#(bin/u_beep_elf.o). Раньше тут было u_beep.o, а линковался u_beep_elf.o —
+#старый объект из прошлых сборок (bin/ не чистился), и в beep.elf попадал
+#УСТАРЕВШИЙ beep.c.
+$CC $USER_CCFLAGS_ELF -c userspace/examples/beep/beep.c -o bin/u_beep_elf.o
 #sine — демонстрация общей аудио-библиотеки (uaudio): без привязки к железу
-#$CC $USER_CCFLAGS -c userspace/examples/sine/sine.c -o bin/u_sine.o
-$CC $USER_CCFLAGS_ELF -c userspace/examples/sine/sine.c -o bin/u_sine.o
+#Аналогично: объект = bin/u_sine_elf.o, ровно то, что линкуется в sine.elf.
+#Несовпадение имени (u_sine.o vs u_sine_elf.o) дало тот же эффект: в
+#sine.elf годами попадал старый sine.c из fossil-объекта прошлых сборок.
+$CC $USER_CCFLAGS_ELF -c userspace/examples/sine/sine.c -o bin/u_sine_elf.o
 
 
 #Утилиты
@@ -378,7 +383,10 @@ $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_udrv_elf.o bin/u_uaudio_elf.o bin/u_
 $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_udrv_elf.o bin/u_sbconfig.o -o bin/sbconfig.elf
 
 #clear
-#rm -f bin/*.o
+#Чистим объектники после линковки: без этого bin/ накапливает объекты
+#прошлых сборок, и несовпадение имен «компиляция/линковка» незаметно
+#тянет устаревший код в .elf (то, что случилось с sine/beep).
+rm -f bin/*.o
 
 # ---- Подготовка содержимого для дискет ----
 
