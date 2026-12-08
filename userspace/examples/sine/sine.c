@@ -18,11 +18,13 @@
 //sine — демонстрация общей аудио-библиотеки (uaudio): без привязки к железу.
 //
 //Попытки воспроизведения (первая удавшаяся выигрывает):
-//  1. 44100 Гц, стерео, S16_LE  — основной путь (AC97, SB16 16-bit DMA);
-//  2. 44100 Гц, стерео, S8       — фолбэк (SB16 8-bit DMA; на сборках QEMU,
-//                                 где 16-битный ISA DMA не работает, драйвер
-//                                 сам отклонит S16 через SND_ERR_BADFORMAT
-//                                 после верификации старта).
+//  1. 44100 Гц, стерео, S16_LE — основной путь (AC97, SB16 16-bit DMA);
+//  2. 44100 Гц, моно,  S16_LE — на сборках QEMU 10.x голос S16-stereo
+//     не принимает данные (passthrough голос), моно-конверсия работает;
+//  3. 44100 Гц, стерео, S8     — 8-битный DMA; мертвые комбинации
+//     драйвер сам отклоняет через SND_ERR_BADFORMAT после верификации
+//     старта (по IRQ-статусу DSP), так что попытка либо играет, либо
+//     мгновенно пропускается.
 //
 //Ожидание места в кольце и хвоста потока — с контролем ЗАСТИЛА: если
 //hw_pos не двигается ~1.5 с при непустом потоке, попытка считается
@@ -50,8 +52,13 @@ static uint32_t frame_bytes(uint32_t channels, uint32_t format)
     return channels * (format == SND_FMT_S16_LE ? 2 : 1);
 }
 
-//Ожидание свободного места: 0 — есть bytes свободно, -1 — застил
-static int wait_space(uint32_t bytes, uint32_t *last_hw, uint32_t *stall)
+//Ожидание свободного места: 0 — есть bytes свободно, -1 — застил/смерть.
+//started: поток уже стартовал — тогда STOP драйвера означает, что он
+//похоронил путь после верификации (не ждать навечно: stall-счетчик
+//сбрасывается пока state != RUNNING, без этой проверки ожидание
+//зависает на мертвом пути навсегда)
+static int wait_space(uint32_t bytes, uint32_t *last_hw, uint32_t *stall,
+                      int started)
 {
     for (;;)
     {
@@ -59,6 +66,7 @@ static int wait_space(uint32_t bytes, uint32_t *last_hw, uint32_t *stall)
         uint32_t ahead = c->sw_pos - c->hw_pos;      //беззнаково, wrap-safe
         if (ahead > c->ring_bytes) ahead = c->ring_bytes;
         if (c->ring_bytes - ahead >= bytes) return 0;
+        if (started && c->state != SND_UST_RUNNING) return -1;
         if (c->state == SND_UST_RUNNING)
         {
             //застил считаем только на бегущем потоке: до START (прелоад)
@@ -122,6 +130,24 @@ static uint32_t gen_s16(int16_t *out, uint32_t frames, uint32_t *phase,
     return frames * 2 * 2;
 }
 
+//Генерация МОНО-кадров S16 (путь QEMU 10.x: mono-конверсия голоса
+//принимает данные, passthrough стерео — нет); возврат — БАЙТЫ
+static uint32_t gen_s16_mono(int16_t *out, uint32_t frames, uint32_t *phase,
+                             uint32_t step)
+{
+    for (uint32_t i = 0; i < frames; i++)
+    {
+        uint32_t p16 = (*phase >> 16) & 0xFFFFu;
+        int32_t v;
+        if (p16 < 0x8000u) v = (int32_t)(p16 - 0x4000u);
+        else               v = (int32_t)(0xC000u - p16);
+        v = v * (int32_t)AMPLITUDE / 0x4000;
+        *phase += step;
+        out[i] = (int16_t)v;
+    }
+    return frames * 2;
+}
+
 //Генерация стерео-кадров S8 (знаковый байт)
 static uint32_t gen_s8(int8_t *out, uint32_t frames, uint32_t *phase,
                        uint32_t step)
@@ -153,6 +179,7 @@ static int run_stream(uint32_t rate, uint32_t channels, uint32_t format,
     uint32_t done  = 0;
     uint32_t preload = audio_ctl()->buf_bytes * 4;
     uint32_t last_hw = 0, stall = 0;
+    int started = 0;
     //static: стек задачи у плоского бина небольшой, 512 Б на кадре
     //генератора могут вытолкнуть его за нижнюю страницу
     static uint8_t gen_buf[GEN_FRAMES * 2];
@@ -167,15 +194,20 @@ static int run_stream(uint32_t rate, uint32_t channels, uint32_t format,
     {
         uint32_t frames = (total - done) / fb;
         if (frames > GEN_FRAMES) frames = GEN_FRAMES;
-        uint32_t n = (format == SND_FMT_S16_LE)
-                     ? gen_s16((int16_t *)gen_buf, frames, &phase, step)
-                     : gen_s8((int8_t *)gen_buf, frames, &phase, step);
-        if (wait_space(n, &last_hw, &stall) != 0) return -1;
+        uint32_t n;
+        if (format == SND_FMT_S16_LE)
+            n = (channels == 2)
+                ? gen_s16((int16_t *)gen_buf, frames, &phase, step)
+                : gen_s16_mono((int16_t *)gen_buf, frames, &phase, step);
+        else
+            n = gen_s8((int8_t *)gen_buf, frames, &phase, step);
+        if (wait_space(n, &last_hw, &stall, started) != 0) return -1;
         audio_play(gen_buf, n);
         done += n;
         if (done >= preload && audio_ctl()->state == SND_UST_STOPPED)
         {
             if (audio_start() != 0) return -1;
+            started = 1;
         }
     }
 
@@ -205,19 +237,32 @@ int main(int argc, char *argv[])
     //Попытка 1: S16_LE стерео (основной путь)
     if (run_stream(44100, 2, SND_FMT_S16_LE, 264) == 0)
     {
-        u_printf(16, 328, COL_OK, "sine: done (S16_LE). underruns=%d",
+        u_printf(16, 328, COL_OK, "sine: done (S16_LE stereo). underruns=%d",
                  audio_ctl()->underruns);
         audio_shutdown();
         return 0;
     }
 
-    //Попытка 2: S8 стерео (8-битный DMA)
+    //Попытка 2: S16_LE моно (QEMU 10.x не принимает данные стерео-голоса,
+    //моно-конверсия работает; мертвую комбинацию драйвер отклонит сразу)
     u_printf(16, 296, COL_WARN,
-             "sine: S16 path stalled, falling back to S8...");
+             "sine: S16 stereo stalled, trying mono...");
     audio_stop();
-    if (run_stream(44100, 2, SND_FMT_S8, 328) == 0)
+    if (run_stream(44100, 1, SND_FMT_S16_LE, 328) == 0)
     {
-        u_printf(16, 392, COL_OK, "sine: done (S8 fallback). underruns=%d",
+        u_printf(16, 392, COL_OK, "sine: done (S16_LE mono). underruns=%d",
+                 audio_ctl()->underruns);
+        audio_shutdown();
+        return 0;
+    }
+
+    //Попытка 3: S8 стерео (8-битный DMA)
+    u_printf(16, 360, COL_WARN,
+             "sine: S16 mono stalled, falling back to S8...");
+    audio_stop();
+    if (run_stream(44100, 2, SND_FMT_S8, 392) == 0)
+    {
+        u_printf(16, 424, COL_OK, "sine: done (S8 fallback). underruns=%d",
                  audio_ctl()->underruns);
         audio_shutdown();
         return 0;
