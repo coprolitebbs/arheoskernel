@@ -316,9 +316,29 @@ extern mouse_driver_api_t api;
 //poll_fn провайдера PS/2: забирает AUX-байты из ядерного кольца
 //(их кладут обработчики IRQ1/IRQ12 в isr.c), собирает 3-байтовые пакеты, накапливает дельту.
 //Порт 0x60 poll не трогает — он принадлежит ядру, прямое чтение отсюда глотало скан-коды клавиатуры. Возвращает 1, если была активность
+//РЕЕНТЕРНОСТЬ: poll зовется и из schedule() (контекст IRQ0), и из SYS_MOUSE_GET/POLL
+//(трэп-гейт int 0x80, IF=1). Если IRQ0 вклинивается в середину опроса задачи,
+//оба вызова читали бы одно кольцо: байты дублировались и терялись (tail дважды
+//увеличивался по одному байту), пакеты разваливались. Флаг poll_busy делает
+//вложенный вызов безопасным: он не лезет в кольцо, отдает последнее известное
+//состояние кнопок и нулевую дельту (результат schedule() все равно выбрасывается)
+static volatile uint8_t poll_busy = 0;
 static int mouse_ps2_poll(void *priv, mouse_delta_t *out)
 {
     (void)priv;
+
+    if (poll_busy)
+    {
+        if (out)
+        {
+            out->dx = 0;
+            out->dy = 0;
+            out->wheel = 0;
+            out->buttons = ps2_last_btns;
+        }
+        return 0;
+    }
+    poll_busy = 1;
 
     int (*rb)(uint8_t *) = api.read_byte;
 
@@ -333,6 +353,7 @@ static int mouse_ps2_poll(void *priv, mouse_delta_t *out)
             out->wheel = 0;
             out->buttons = ps2_last_btns;
         }
+        poll_busy = 0;
         return 0;
     }
 
@@ -388,6 +409,7 @@ static int mouse_ps2_poll(void *priv, mouse_delta_t *out)
     int had_motion = (ps2_acc_dx != 0 || ps2_acc_dy != 0);
     ps2_acc_dx = 0;
     ps2_acc_dy = 0;
+    poll_busy = 0;
     return had_motion ? 1 : 0;
 }
 
@@ -415,12 +437,35 @@ static int32_t clampi(int32_t v, int32_t lo, int32_t hi)
 //Единый опрос: суммирует дельты всех провайдеров, двигает курсор,
 //возвращает итоговое состояние.
 //Вызывается из SYS_MOUSE_* и из schedule()
+//РЕЕНТЕРНОСТЬ УРОВНЯ API: poll зовется из двух контекстов — schedule()
+//(контекст IRQ0) и системные вызовы SYS_MOUSE_GET/POLL (трэп-гейт int 0x80,
+//IF=1); плюс параллельные задачи могут звать SYS_MOUSE_GET одновременно.
+//Вложенный вызов не должен трогать аккумуляторы курсора (acc_dx/acc_dy
+//обнуляются в начале опроса — вложенный вызов стер бы частичные суммы
+//внешнего и курсор терял бы дельты). Флаг api_poll_busy делает вложенный
+//вызов безопасным: он только отдает текущее состояние без опроса провайдеров
+static volatile uint8_t api_poll_busy = 0;
 static int mouse_api_poll(mouse_state_t *out)
 {
     //Обнуленная дельта: провайдер обязан заполнить out,
     //но нулевая инициализация страхует от будущего провайдера с багом
     mouse_delta_t d = {0, 0, 0, 0};
     int i;
+
+    if (api_poll_busy)
+    {
+        if (out)
+        {
+            out->x = (int16_t)cur_x;
+            out->y = (int16_t)cur_y;
+            out->dx = 0;
+            out->dy = 0;
+            out->buttons = cur_buttons;
+            out->device_count = mouse_dev_count;
+        }
+        return 0;
+    }
+    api_poll_busy = 1;
 
     acc_dx = 0;
     acc_dy = 0;
@@ -452,6 +497,7 @@ static int mouse_api_poll(mouse_state_t *out)
         out->buttons = cur_buttons;
         out->device_count = mouse_dev_count;
     }
+    api_poll_busy = 0;
     return 0;                          //0 = ок (курсор всегда валиден)
 }
 

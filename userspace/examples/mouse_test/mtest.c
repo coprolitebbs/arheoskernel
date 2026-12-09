@@ -69,8 +69,13 @@ int main(int argc, char *argv[])
             last_py = ny;
             x = nx; y = ny; b = nb;
 
+            //Минимальный printf из ustd.c понимает только %c %s %d %x:
+            //"%5d"/"%02x" раньше вообще не съедали аргумент из va_list,
+            //и "%s%s%s" читал координаты мыши как указатели строк — page fault.
+            //Теперь printf умеет пропускать ширину, но оставляем простые
+            //форматы: они безопасны при любой сборке u_std.o
             printf(
-                     "x=%5d y=%5d buttons=%02x %s%s%s   ",
+                     "x=%d y=%d buttons=%x %s%s%s   ",
                      x, y, b,
                      (b & U_MOUSE_BTN_LEFT)  ? "L" : "-",
                      (b & U_MOUSE_BTN_RIGHT) ? "R" : "-",
