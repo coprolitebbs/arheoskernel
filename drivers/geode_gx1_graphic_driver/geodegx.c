@@ -210,7 +210,7 @@
 //Сам GX_BASE задается регистром GCR (порт 0x22/0x23, индекс 0xB8):
 //биты 1:0 = 01/10/11 -> база 0x40000000/0x80000000/0xC0000000 (00 = выключен),
 //биты 3:2 = размер scratchpad (в нем живут BLT-буферы): 00/01/10/11 = 0/2/3/4 КБ.
-//Через PCI BAR регистры GP на GX1 НЕ доступны (BAR видеофункции CS5530A
+//Через PCI BAR регистры GP на GX1 не доступны (BAR видеофункции CS5530A
 //отдает апертуру framebuffer), поэтому любые схемы "BAR1 = GP" ошибочны.
 #define GP_DST_XY          0x8100  //BLT: 31:16=Y, 15:0=X; вектор: старт Y/X
 #define GP_WID_HGT         0x8104  //BLT: 31:16=WIDTH, 15:0=HEIGHT; вектор: 29:16=LENGTH, 15:0=INIT_ERR
@@ -239,10 +239,7 @@
 #define GP_BM_REV_Y        0x100  //реверс Y — перекрывающиеся копии вниз
 
 //маяк quiet-RM в ячейках блоба vbe_rm_blob.asm (за GDTR-ячейкой 0x4370):
-// != 0 -> блок выполняет int 10h с IF=0 и без teletype-маяков на экране.
-//Ставится этим драйвером: на GX1-платформе IRQ в RM-окне и teletype
-//в графическом режиме (через Virtual VGA/VSA-SMI) — главные подозреваемые
-//в зависании смены режима, vesa_fb этот флаг не трогает (для него 0).
+// != 0 -> блок выполняет int 10h с IF=0 и без символов-маяков на экране.
 #define VBE_RM_QUIET_ADDR  0x4378
 
 
@@ -573,16 +570,17 @@ static int geode_fill_rect(void *priv, int x, int y, int w, int h, uint32_t colo
     return GR_OK;
 }
 
-//Детекция фактической раскладки BLT-буферов scratchpad (Durango
-//gu1_detect_blt_buffer_base). Задать базы самим драйвер не может: для этого нужна
-//GX-инструкция CPU_WRITE, которой у нас нет (и которую Durango сознательно не
-//использует). GP всегда знает фактическую базу по тегам, поэтому раскладка
-//определяется пробой: в каноническое место BB0 3K-раскладки пишется маяк,
+//Детекция фактической раскладки BLT-буферов scratchpad (Durango gu1_detect_blt_buffer_base).
+//Задать базы самим драйвер не может: для этого нужна GX-инструкция CPU_WRITE, которой тут нет
+//(и которую Durango сознательно не использует).
+//GP всегда знает фактическую базу по тегам, поэтому раскладка определяется пробой:
+//в каноническое место BB0 3K-раскладки пишется маяк,
 //затем 4x1 BLT с ROP 0xAA (KEEP DST) заставляет движок сохранить строку назначения
-//в BB0; маяк перезаписан - BB0 стоит в 3K-месте. Пикселы FB при пробе не меняются
-//(ROP возвращает destination без изменений, смещение строки 0 не зависит от класса
-//ширины и bpp), BLT BLT-буферы не читает, заливка/линия их не трогают - проба
-//безопасна в любом текущем режиме.
+//в BB0;
+//маяк перезаписан - BB0 стоит в 3K-месте.
+//Пикселы FB при пробе не меняются (ROP возвращает destination без изменений,
+//смещение строки 0 не зависит от класса ширины и bpp), BLT BLT-буферы не читает,
+//заливка/линия их не трогают - проба безопасна в любом текущем режиме.
 //Вызов один раз при нативной инициализации. Возврат 0 - раскладка определена
 static int geode_detect_blt_buffers(void)
 {
@@ -627,8 +625,8 @@ static int geode_detect_blt_buffers(void)
 //перекрытие вправо движок не умеет - секции справа налево;
 //источник каждой секции выбирается в BLT-буферы BB0/BB1 scratchpad, базы/теги
 //которых программирует бут-код (Data Book 5.1.4): секция не шире полезных байтов
-//обоих буферов (geode_detect_blt_buffers, geode_bb_bytes). Раскладка не определена
-//(scratchpad отключен) - слой откатится на программное копирование
+//обоих буферов (geode_detect_blt_buffers, geode_bb_bytes).
+//Раскладка не определена (scratchpad отключен) - слой откатится на программное копирование
 static int geode_copy_area(void *priv, int sx, int sy, int w, int h, int dx, int dy)
 {
     (void)priv;
@@ -698,7 +696,8 @@ static int geode_copy_area(void *priv, int sx, int sy, int w, int h, int dx, int
 }
 
 //Аппаратная линия через векторный движок: сплошная (PM=00, цвет из GP_PAT_COLOR_0, ROP 0xF0),
-//без чтения destination. Bresenham-члены и поправка начальной ошибки - по Durango GX1SubsequentSolidTwoPointLine
+//без чтения destination.
+//Bresenham-члены и поправка начальной ошибки - по Durango GX1SubsequentSolidTwoPointLine
 static int geode_draw_line(void *priv, int x0, int y0, int x1, int y1, uint32_t color)
 {
     (void)priv;
@@ -1032,7 +1031,7 @@ static int geode_native_set_mode(vbe_mode_rec_t *rec)
     if (t->pol & 2) dcfg |= CS5530_DCFG_CRT_VSYNC_POL;
     vid_write(CS5530_DISPLAY_CONFIG, dcfg);
 
-    //обратно под замок
+    //обратно ставим замок
     dc_write(GX1_DC_UNLOCK, 0);
 
     //конфигурация GP под новый режим (как финальный WRITE_REG16
@@ -1191,9 +1190,9 @@ static void geode_finish_mode(uint32_t index, vbe_mode_rec_t *rec)
                                              (uint8_t)geode_cur_mode.bpp);
 }
 
-//Ленивая нативная инициализация GX1. driver_main исполняется до регистрации драйвера в слое,
-//а рантайм-указатели (vmm_map_pages_uncached_ptr и остальные) пришиваются только в
-//graphic_layer_register_driver.
+//Ленивая нативная инициализация GX1.
+//driver_main исполняется до регистрации драйвера в слое, а рантайм-указатели
+//(vmm_map_pages_uncached_ptr и остальные) пришиваются только в graphic_layer_register_driver.
 //Первый вызов set_mode происходит уже после регистрации, поэтому инициализация сдвинута сюда;
 //При успехе подключаются аппаратные примитивы: заливка, линия и - при определенной
 //раскладке BLT-буферов scratchpad - copy_area (см. geode_detect_blt_buffers);
@@ -1669,22 +1668,22 @@ void driver_main(struct boot_info *boot)
     //vcom_puts("[GEODE] modes table:\n");
     //for (uint32_t i = 0; i < vbe_drawable; i++)
     //{
-        //const vbe_mode_rec_t *t = &vbe_recs[vbe_idx_map[i]];
-        /*vcom_puts("tbl[");
-        vcom_puthex(i);
-        vcom_puts("] mode ");
-        vcom_puthex(t->mode_number & 0x3FFF);
-        vcom_puts(" ");
-        vcom_puthex(t->xres);
-        vcom_putc('x');
-        vcom_puthex(t->yres);
-        vcom_putc('x');
-        vcom_puthex(t->bpp);
-        vcom_puts(" pitch ");
-        vcom_puthex(t->pitch);
-        vcom_puts(" phys ");
-        vcom_puthex(t->phys_base);
-        vcom_puts("\n");*/
+    //const vbe_mode_rec_t *t = &vbe_recs[vbe_idx_map[i]];
+    /*vcom_puts("tbl[");
+    vcom_puthex(i);
+    vcom_puts("] mode ");
+    vcom_puthex(t->mode_number & 0x3FFF);
+    vcom_puts(" ");
+    vcom_puthex(t->xres);
+    vcom_putc('x');
+    vcom_puthex(t->yres);
+    vcom_putc('x');
+    vcom_puthex(t->bpp);
+    vcom_puts(" pitch ");
+    vcom_puthex(t->pitch);
+    vcom_puts(" phys ");
+    vcom_puthex(t->phys_base);
+    vcom_puts("\n");*/
     //}
 
     //формы bitfields сбрасываем: модуль мог грузиться повторно, старые

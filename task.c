@@ -1472,18 +1472,18 @@ void kernel_init_thread(void)
     kernel_load_animation_stop();
 
 
-    com_puts("[KERNEL THREAD] Userspace task HELLO.BIN spawned from disk.\n");
+    //com_puts("[KERNEL THREAD] Userspace task HELLO.BIN spawned from disk.\n");
 
-    com_puts("[KERNEL THREAD] Initialisation completed. Terminating init thread.\n");
+    //com_puts("[KERNEL THREAD] Initialisation completed. Terminating init thread.\n");
 
-    if(init_kernel_schedule_lock == 1)
-    {
-        com_puts("[KERNEL THREAD] init_kernel_schedule_lock == 1\n");
-    }
-    else
-    {
-        com_puts("[KERNEL THREAD] init_kernel_schedule_lock == 0\n");
-    }
+    //if(init_kernel_schedule_lock == 1)
+    //{
+        //com_puts("[KERNEL THREAD] init_kernel_schedule_lock == 1\n");
+    //}
+    //else
+    //{
+        //com_puts("[KERNEL THREAD] init_kernel_schedule_lock == 0\n");
+    //}
 
     //Самоуничтожение потока инициализации
     //Переводим состояние текущего потока в TERMINATED и вызываем планировщик,

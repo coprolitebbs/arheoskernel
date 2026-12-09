@@ -73,7 +73,7 @@ static int cfg_get_line(cfg_file_t *cfg_file, char *buf, int max_len)
 }
 
 
-//Конструктор: выделение памяти 64КБ под конфиг в куче ядра и кэширование
+//Конструктор: Выделение памяти 64КБ под конфиг в куче ядра и кэширование
 cfg_file_t *cfg_open(const char *path, uint32_t flags, bool use_bufferisation)
 {
     int fd = vfs_open(path, flags);

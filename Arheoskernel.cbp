@@ -97,6 +97,7 @@
 		</Unit>
 		<Unit filename="drivers/include_drivers/driver_graphic_layer.h" />
 		<Unit filename="drivers/include_drivers/driver_sound_layer.h" />
+		<Unit filename="drivers/include_drivers/drv_config.h" />
 		<Unit filename="drivers/include_drivers/drv_format.h" />
 		<Unit filename="drivers/kbd_driver/include/kbd_driver.h" />
 		<Unit filename="drivers/kbd_driver/include/kbd_internal.h" />
@@ -292,17 +293,22 @@
 		<Unit filename="userspace/examples/scanf_check/scanf_check.c">
 			<Option compilerVar="CC" />
 		</Unit>
+		<Unit filename="userspace/examples/sine/sine.c">
+			<Option compilerVar="CC" />
+		</Unit>
 		<Unit filename="userspace/examples/vfs_test/vfs_test.c">
 			<Option compilerVar="CC" />
 		</Unit>
 		<Unit filename="userspace/filesystem/config/boot/boot.cfg" />
 		<Unit filename="userspace/filesystem/config/boot/boot_usbtest.cfg" />
+		<Unit filename="userspace/filesystem/config/drivers/sb16.cfg" />
 		<Unit filename="userspace/filesystem/config/sekhmet/config.cfg" />
 		<Unit filename="userspace/filesystem/config/sekhmet/sekhmet.hlp" />
 		<Unit filename="userspace/include/ac97_user.h" />
 		<Unit filename="userspace/include/fileattrs.h" />
 		<Unit filename="userspace/include/mount_structures.h" />
 		<Unit filename="userspace/include/mouse.h" />
+		<Unit filename="userspace/include/sb16_user.h" />
 		<Unit filename="userspace/include/syscall.h" />
 		<Unit filename="userspace/include/uaudio.h" />
 		<Unit filename="userspace/include/uconfig.h" />

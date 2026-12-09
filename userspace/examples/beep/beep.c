@@ -15,9 +15,9 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-//beep.c — тест драйверного ioctl-интерфейса на примере AC97.
+//beep.c — тест драйверного ioctl-интерфейса ТОЛЬКО для AC97.
 //
-//Демонстрирует всю схему: системных вызовов в горячем цикле НЕТ.
+//Вся схема:
 //  1. drv_open("ac97")                    — один syscall SYS_DRV_OPEN;
 //  2. drv_ioctl(GET_SHARED)               — один syscall, раздается общая память;
 //  3. старт/стоп — по одному syscall SND_UOP_START/SND_UOP_STOP
@@ -28,8 +28,8 @@
 //     двигает ctl->sw_pos, позиция железа приходит через ctl->hw_pos,
 //     который обновляет driver timer_poll из IRQ0.
 //
-//Сигнал: 440 Гц, треугольник, 5 секунд, стерео S16_LE, целочисленная
-//арифметика (без FPU и 64-битного деления).
+//Сигнал: 440 Гц, треугольник, 5 секунд, стерео S16_LE, целочисленная арифметика
+//(без FPU и 64-битного деления).
 
 #include "../../include/ustd.h"
 #include "../../include/udrv.h"
@@ -47,8 +47,8 @@ static uint32_t beep_frame(int16_t *out, uint32_t frames, uint32_t rate,
                            uint32_t *phase)
 {
     (void)rate;
-    //Генерируем frames стерео-кадров треугольной волны; возврат — число
-    //записанных БАЙТ (frames * каналы * 2)
+    //Генерируем фреймы стерео-кадров треугольной волны;
+    //Возврат — число записанных байт (frames * каналы * 2)
     for (uint32_t i = 0; i < frames; i++)
     {
         uint32_t p16 = (*phase >> 16) & 0xFFFFu;
@@ -66,7 +66,8 @@ static uint32_t beep_frame(int16_t *out, uint32_t frames, uint32_t rate,
 
 int main(int argc, char *argv[])
 {
-    (void)argc; (void)argv;
+    (void)argc;
+    (void)argv;
 
     u_printf(16, 200, 0x00FFFF00, "beep: opening driver '%s'...", AC97_DRV_NAME);
     int h = drv_open(AC97_DRV_NAME);
@@ -107,7 +108,9 @@ int main(int argc, char *argv[])
 
     //Параметры: 48 кГц стерео S16_LE (значения по умолчанию драйвера)
     snd_uparams_t prm;
-    prm.rate = 48000; prm.channels = 2; prm.format = SND_FMT_S16_LE;
+    prm.rate = 48000;
+    prm.channels = 2;
+    prm.format = SND_FMT_S16_LE;
     if (drv_ioctl(h, SND_UOP_SET_PARAMS, &prm, sizeof(prm)) != 0)
     {
         u_printf(16, 296, 0x00FF4040, "beep: SET_PARAMS failed");
@@ -145,9 +148,8 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    //Горячий цикл: дозаписываем кольцо, поддерживая запас в два буфера.
-    //Ни одного системного вызова на сэмпл — только разделяемая память
-    uint32_t next_report = rate * 2 * 2;    //отчет раз в секунду
+    //Горячий цикл: Дозаписываем кольцо, поддерживая запас в два буфера.
+    uint32_t next_report = rate * 2 * 2;    //Отчет раз в секунду
     while (ctl->hw_pos < total_bytes)
     {
         uint32_t hw = ctl->hw_pos;
@@ -155,7 +157,7 @@ int main(int argc, char *argv[])
 
         if (sw < total_bytes && ahead < ring_size - 2 * bufb)
         {
-            //сколько байт можно доложить сейчас
+            //Сколько байт можно доложить сейчас
             uint32_t n = total_bytes - sw;
             uint32_t limit = (ring_size - 2 * bufb) - ahead;
             if (n > limit) n = limit;
@@ -163,7 +165,7 @@ int main(int argc, char *argv[])
             {
                 n &= ~3u;                    //n кратно 4 байт (стерео-кадр)
                 uint32_t pos = sw % ring_size;
-                if (pos + n > ring_size)     //не рвать кадр о конец кольца
+                if (pos + n > ring_size)     //Не рвем кадр о конец кольца (goatse получится)
                 {
                     uint32_t head = ring_size - pos;
                     beep_frame((int16_t *)(ring + pos), head / 4, rate, &phase);
@@ -181,7 +183,7 @@ int main(int argc, char *argv[])
         if (hw >= next_report)
         {
             u_printf(16, 296, 0x00FFFF00,
-                     "beep: played %d%% (hw=%d sw=%d underruns=%d)   ",
+                     "beep: played %d%% (hw=%d sw=%d underruns=%d) ",
                      (int)(hw * 100 / total_bytes), hw, sw, ctl->underruns);
             next_report += rate * 2 * 2;
         }

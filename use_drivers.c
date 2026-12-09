@@ -468,9 +468,9 @@ int load_additional_drivers(cfg_file_t *cfg)
                 {
                     res = DRV_STATUS_LOAD_ERROR;
                     //Расшифровка diag-кодов детекта (snd_driver_t->debug1 =
-                    //SND_DIAG_* из driver_sound_layer.h; заполнение в
-                    //driver_main/late_init по образцу MPST_* драйвера мыши).
-                    //Загрузку НЕ прерываем: с двумя звуковыми драйверами
+                    //SND_DIAG_* из driver_sound_layer.h;
+                    //заполнение в driver_main/late_init по образцу MPST_* драйвера мыши).
+                    //Если звуковых драйверов больше одного,, загрузка не прерывается.
                     //(ac97 + sb16) отсутствие одного из них — штатная
                     //ситуация, его просто нет на этой машине
                     if (sdrv)
@@ -505,13 +505,14 @@ int load_additional_drivers(cfg_file_t *cfg)
                     com_puts("[SND] ");
                     com_puts(drv_name);
                     com_puts(" detect failed\n");
+                    for(;;);
                 }
                 else
                 {
                     int snd_reg = sound_layer_register_driver(sdrv);
-                    //longname печатаем всегда: живой драйвер показывает
-                    //найденное железо ("SB16 DSP 4.5 @220h ..."), а
-                    //зарегистрированный без железа (user_api без pcm/mixer,
+                    //longname печатаем всегда.
+                    //Живой драйвер показывает найденное железо ("SB16 DSP 4.5 @220h ..."),
+                    //а зарегистрированный без железа (user_api без pcm/mixer,
                     //ненулевой debug1) — причину, почему алиас "sound" не его
                     load_screen_add_string("SND: %s -> %s", drv_name, sdrv->longname);
                     com_puts("[SND] registered res=");
@@ -536,59 +537,57 @@ int load_additional_drivers(cfg_file_t *cfg)
                     mouse_driver_api->yield_ptr  = sys_yield;
                     //Флаг IRQ12 из isr.c (оставлен для диагностики)
                     mouse_driver_api->irq_fired_ptr = &mouse_irq_fired;
-                    //Кольцо AUX-байтов из isr.c: с ABI v2 драйвер забирает байты
-                    //мыши через него и не читает порт 0x60 сам. Прямое чтение
-                    //из poll глотало скан-коды клавиатуры — терялись нажатия
+                    //Кольцо AUX-байтов из isr.c: с ABI v2 драйвер забирает байты мыши через него
+                    //и не читает порт 0x60 сам
                     mouse_driver_api->read_byte = kernel_mouse_read_byte;
                     mouse_driver_api->drain_ptr = kernel_i8042_drain;
                     if (mouse_driver_api->enabled)
-                        {
-                            //bit1 в debug6 — провайдер зарегистрирован без
-                            //handshake (fallback-детект), полезно знать при отладке
-                            if (mouse_driver_api->debug6 & 2)
-                                load_screen_add_string("Mouse drv %s: %d dev(s), packets=%d (fallback, no handshake)",
-                                                       drv_name, mouse_driver_api->debug1, mouse_driver_api->debug2);
-                            else
-                                load_screen_add_string("Mouse drv %s: %d dev(s), packets=%d",
-                                                       drv_name, mouse_driver_api->debug1, mouse_driver_api->debug2);
-                        }
+                    {
+                        //bit1 в debug6 — провайдер зарегистрирован без handshake (fallback-детект), полезно знать при отладке
+                        if (mouse_driver_api->debug6 & 2)
+                            load_screen_add_string("Mouse drv %s: %d dev(s), packets=%d (fallback, no handshake)",
+                                                   drv_name, mouse_driver_api->debug1, mouse_driver_api->debug2);
+                        else
+                            load_screen_add_string("Mouse drv %s: %d dev(s), packets=%d",
+                                                   drv_name, mouse_driver_api->debug1, mouse_driver_api->debug2);
+                    }
                     else
+                    {
+                        //Расшифровка шага детекта (MPST_* из drv_format.h):
+                        //Печатаем, на каком месте драйвер не увидел мышь.
+                        //Грибучая отладка
+                        switch (mouse_driver_api->debug4)
                         {
-                            //Расшифровка шага детекта (MPST_* из drv_format.h):
-                            //печатаем, на каком месте драйвер не увидел мышь —
-                            //сразу видно, настройка ли это эмулятора или проблема кода
-                            switch (mouse_driver_api->debug4)
-                            {
-                                case MPST_WR_TIMEOUT:
-                                    load_screen_add_string("Mouse drv %s: no mouse (i8042 write timeout)", drv_name);
-                                    break;
-                                case MPST_NO_CCB:
-                                    load_screen_add_string("Mouse drv %s: no mouse (i8042 not responding)", drv_name);
-                                    break;
-                                case MPST_NO_ACK:
-                                    if (mouse_driver_api->debug6 & 1)
-                                        load_screen_add_string("Mouse drv %s: no mouse (no ACK to reset, is a mouse attached?)", drv_name);
-                                    else
-                                        load_screen_add_string("Mouse drv %s: no mouse (reset no ACK, i8042 cmds ignored)", drv_name);
-                                    break;
-                                case MPST_NO_BT:
-                                    load_screen_add_string("Mouse drv %s: no mouse (no 0xAA after reset, got %x)",
-                                                           drv_name, mouse_driver_api->debug5);
-                                    break;
-                                case MPST_NO_F6:
-                                    load_screen_add_string("Mouse drv %s: no mouse (0xF6 defaults no ACK)", drv_name);
-                                    break;
-                                case MPST_NO_F3:
-                                    load_screen_add_string("Mouse drv %s: no mouse (0xF3 rate no ACK)", drv_name);
-                                    break;
-                                case MPST_NO_F4:
-                                    load_screen_add_string("Mouse drv %s: no mouse (0xF4 enable no ACK)", drv_name);
-                                    break;
-                                default:
-                                    load_screen_add_string("Mouse drv %s: no mouse (ps2aux not found)", drv_name);
-                                    break;
-                            }
+                        case MPST_WR_TIMEOUT:
+                            load_screen_add_string("Mouse drv %s: no mouse (i8042 write timeout)", drv_name);
+                            break;
+                        case MPST_NO_CCB:
+                            load_screen_add_string("Mouse drv %s: no mouse (i8042 not responding)", drv_name);
+                            break;
+                        case MPST_NO_ACK:
+                            if (mouse_driver_api->debug6 & 1)
+                                load_screen_add_string("Mouse drv %s: no mouse (no ACK to reset, is a mouse attached?)", drv_name);
+                            else
+                                load_screen_add_string("Mouse drv %s: no mouse (reset no ACK, i8042 cmds ignored)", drv_name);
+                            break;
+                        case MPST_NO_BT:
+                            load_screen_add_string("Mouse drv %s: no mouse (no 0xAA after reset, got %x)",
+                                                   drv_name, mouse_driver_api->debug5);
+                            break;
+                        case MPST_NO_F6:
+                            load_screen_add_string("Mouse drv %s: no mouse (0xF6 defaults no ACK)", drv_name);
+                            break;
+                        case MPST_NO_F3:
+                            load_screen_add_string("Mouse drv %s: no mouse (0xF3 rate no ACK)", drv_name);
+                            break;
+                        case MPST_NO_F4:
+                            load_screen_add_string("Mouse drv %s: no mouse (0xF4 enable no ACK)", drv_name);
+                            break;
+                        default:
+                            load_screen_add_string("Mouse drv %s: no mouse (ps2aux not found)", drv_name);
+                            break;
                         }
+                    }
                 }
                 break;
             }
@@ -606,8 +605,8 @@ int load_additional_drivers(cfg_file_t *cfg)
 
     }
 
-    //Возвращаем оба прерывания: клавиатура и мышь начинают жить по IRQ,
-    //байты мыши отныне стекут в кольцо isr.c, а не в poll драйвера
+    //Возвращаем оба прерывания:
+    //Клавиатура и мышь начинают жить по IRQ, байты мыши стекут в кольцо isr.c
     outb(0xA1, pic2_imr);
     outb(0x21, pic1_imr);
 

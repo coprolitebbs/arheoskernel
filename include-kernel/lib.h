@@ -20,8 +20,6 @@
 
 #include <stddef.h>
 #include <stdint.h>   //для uint32_t, uint16_t
-#include <stdbool.h>  //bool/true/false используются по всему ядру; gnu17-компиляторы
-                      //без этого заголовка падают (bool в C17 — только через stdbool.h)
 
 void *memset(void *s, int c, size_t n);
 void *memcpy(void *dest, const void *src, size_t n);

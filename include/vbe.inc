@@ -75,6 +75,7 @@ vbe_init:
     ;Отладка: старт
     ;mov al, 'v'
     ;call debug_char
+    xor ax,ax
 
     ;Получение информации о контроллере
     mov ax, cs

@@ -158,7 +158,7 @@ int fdc_reset(void)
     //— этого мало, используем 200M итераций: ~200–600 ms на реальном железе
     for (volatile int delay = 0; delay < 200000000; delay++) asm volatile("nop");
 
-    //RECALIBRATE → голова на цилиндр 0
+    //RECALIBRATE -> голова на цилиндр 0
     if (api_ptr->floppy_irq_fired_ptr)
         *(volatile uint8_t *)api_ptr->floppy_irq_fired_ptr = 0;
     if (fdc_send_byte(FDC_CMD_RECALIBRATE) != FS_OK) goto out;

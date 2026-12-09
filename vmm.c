@@ -189,11 +189,11 @@ void vmm_map_page(page_directory_t *dir, uint32_t virt, uint32_t phys, uint32_t 
             //Иначе выставили бы USER на kernel-PT (утечка ядра в Ring 3)
             if ((*kernel_directory)[pd_index] == entry)
             {
-                com_puts("[VMM] FATAL: user map into shared kernel PDE ");
-                com_puthex(pd_index);
-                com_puts(" virt=");
-                com_puthex(virt);
-                com_puts("\n");
+                //com_puts("[VMM] FATAL: user map into shared kernel PDE ");
+                //com_puthex(pd_index);
+                //com_puts(" virt=");
+                //com_puthex(virt);
+                //com_puts("\n");
 
                 return;   //отказываемся: user нельзя мапить в kernel PDE
             }

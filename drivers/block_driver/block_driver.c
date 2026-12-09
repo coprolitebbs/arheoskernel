@@ -504,10 +504,10 @@ void block_init(struct boot_info *boot)
     ata_probe(0x170, 0); //secondary master
     ata_probe(0x170, 1); //secondary slave
 
-    //Блочное устройство «Дискета» (fd0/fd1) регистрируется лениво —
+    //Блочное устройство "Дискета" (fd0/fd1) регистрируется лениво —
     //floppy_ensure_init() из внешних API-методов: driver_main выполняется
     //до пришивки ядром floppy_irq_fired_ptr/schedule_lock_ptr.
-    //Регистрация fd идёт ПОСЛЕ ATA, чтобы не сдвинуть sda-индексы;
+    //Регистрация fd идёт после ATA, чтобы не сдвинуть sda-индексы;
     //resolve_boot_drive для дискет ищет устройства по имени fd*,
     //для дисков — пропускает их
 }

@@ -17,8 +17,7 @@
 
 //drv_user.c — менеджер драйверов для Ring 3 (ioctl-подобная система).
 //
-//Идея: вместо собственного SYS_XXX_* на каждую операцию каждого драйвера —
-//реестр именованных драйверов и три системных вызова:
+//Реестр именованных драйверов и три системных вызова:
 //  SYS_DRV_OPEN(name)  -> хэндл (индекс в реестре)
 //  SYS_DRV_IOCTL(h, op, uarg, size) -> диспетчеризация в drv_user_api_t->ioctl
 //  SYS_DRV_CLOSE(h)
@@ -26,7 +25,7 @@
 //Драйвер может отдать Ring 3 свою shared-память (DRV_IOCTL_GET_SHARED):
 //менеджер отображает её в адресное пространство задачи в окне
 //USER_MMAP_VA_BASE..USER_MMAP_VA_LIMIT, и программа дальше работает с ней
-//напрямую (пример — AC97: кольцевой буфер с позициями sw_pos/hw_pos).
+//напрямую (пример — AC97: Кольцевой буфер с позициями sw_pos/hw_pos).
 //
 //Таймерные функции драйвера (drv_user_api_t->timer_poll) вызываются ядром
 //из IRQ0 через drv_timer_poll() — вызовы функций драйвера, которые по
@@ -35,11 +34,10 @@
 //Замечания по безопасности:
 //  - ioctl выполняется в контексте вызвавшей задачи (её CR3), поэтому
 //    драйвер имеет право читать/писать uarg как обычную память;
-//  - менеджер проверяет, что uarg лежит в диапазоне пользовательского
-//    адресного пространства [USER_VA_BASE, USER_STACK_VA_TOP);
-//  - содержимое и размеры под свои op-коды проверяет сам драйвер;
-//  - shared-страницы НЕ попадают в vm_pages задачи (vm_pages_free_all при
-//    выходе задачи их не освобождает) — владелец памяти драйвер.
+//  - менеджер проверяет, что uarg лежит в диапазоне пользовательского адресного пространства
+//    [USER_VA_BASE, USER_STACK_VA_TOP);
+//  - shared-страницы не попадают в vm_pages задачи (vm_pages_free_all при выходе задачи их не
+//    освобождает) — владелец памяти драйвер.
 
 #include "include-kernel/drv_user.h"
 #include "include-kernel/kernel_heap.h"
@@ -55,7 +53,8 @@
 //Окно отображения shared-памяти драйверов в адресном пространстве задач.
 //Лежит между кучей Ring 3 (растет от 0x50000000) и user stack
 //(USER_STACK_VA_FLOOR..USER_STACK_VA_TOP). До окна куча не дорастет:
-//для этого нужно 256 MB heap, а вся RAM — 128 MB.
+//для этого нужно 256 MB heap, а всё количество RAM — ориентировочно, должно быть не меньше 128 MB,
+//иначе совсем печально. Но, это еще обсуждаемо.
 #define USER_MMAP_VA_BASE   0x60000000u
 #define USER_MMAP_VA_LIMIT  0x70000000u
 
@@ -86,7 +85,7 @@ static uint8_t     drv_user_ready = 0;
 // ------------------------------------------------------------------
 // Проверка пользовательского указателя:
 //должен лежать в диапазоне адресного пространства задач (код ELF 0x48000000, куча 0x50000000,
-// стек ниже 0x80000000). NULL/size==0 — валидная пара «нет аргумента».
+// стек ниже 0x80000000). NULL/size==0 — валидная пара "нет аргумента".
 // ------------------------------------------------------------------
 static int drv_user_ptr_ok(uint32_t ptr, uint32_t size)
 {
@@ -188,12 +187,16 @@ void systemcall_drv_open(struct regs *r)
         if (drv_registry[j].used && strcmp(drv_registry[j].name, kname) == 0)
         {
             drv_registry[j].opens++;
-            com_puts("[DRV] open '"); com_puts(kname); com_puts("'\n");
+            //com_puts("[DRV] open '");
+            //com_puts(kname);
+            //com_puts("'\n");
             r->eax = j;
             return;
         }
     }
-    com_puts("[DRV] open '"); com_puts(kname); com_puts("' -> not found\n");
+    //com_puts("[DRV] open '");
+    //com_puts(kname);
+    //com_puts("' -> not found\n");
     r->eax = (uint32_t)DRV_ERR_NOTFOUND;
 }
 
@@ -204,7 +207,7 @@ void systemcall_drv_close(struct regs *r)
 {
     int h = (int)r->ebx;
     if (h < 0 || h >= (int)drv_registry_count ||
-        !drv_registry[h].used || drv_registry[h].opens == 0)
+            !drv_registry[h].used || drv_registry[h].opens == 0)
     {
         r->eax = (uint32_t)DRV_ERR_BADHANDLE;
         return;
@@ -270,22 +273,24 @@ void systemcall_drv_ioctl(struct regs *r)
     {
         if (!(e->user_api->flags & DRV_UF_MMAP) || !e->user_api->ioctl)
         {
-            com_puts("[DRV] GET_SHARED: no MMAP cap\n");
+            //com_puts("[DRV] GET_SHARED: no MMAP cap\n");
             r->eax = (uint32_t)DRV_ERR_UNSUPPORTED;
             return;
         }
         if (!uarg || size < sizeof(drv_shared_map_t))
         {
-            com_puts("[DRV] GET_SHARED: bad arg size=");
-            com_puthex(size); com_puts("\n");
+            //com_puts("[DRV] GET_SHARED: bad arg size=");
+            //com_puthex(size);
+            //com_puts("\n");
             r->eax = (uint32_t)DRV_ERR_BADARG;
             return;
         }
         int rc = e->user_api->ioctl(e->user_api->user_priv, op, uarg, size);
         if (rc != 0)
         {
-            com_puts("[DRV] GET_SHARED: drv rc=");
-            com_puthex((uint32_t)rc); com_puts("\n");
+            //com_puts("[DRV] GET_SHARED: drv rc=");
+            //com_puthex((uint32_t)rc);
+            //com_puts("\n");
             r->eax = (uint32_t)rc;
             return;
         }
@@ -296,12 +301,15 @@ void systemcall_drv_ioctl(struct regs *r)
         uint32_t flags = um->flags;
 
         if (size2 == 0 || (size2 & (PAGE_SIZE - 1)) != 0 ||
-            size2 > USER_MMAP_VA_LIMIT - USER_MMAP_VA_BASE ||
-            phys < 0x1000 || (phys & (PAGE_SIZE - 1)) != 0 ||
-            phys >= 0xC0000000 || phys + size2 > 0xC0000000)
+                size2 > USER_MMAP_VA_LIMIT - USER_MMAP_VA_BASE ||
+                phys < 0x1000 || (phys & (PAGE_SIZE - 1)) != 0 ||
+                phys >= 0xC0000000 || phys + size2 > 0xC0000000)
         {
-            com_puts("[DRV] GET_SHARED: bad block phys=");
-            com_puthex(phys); com_puts(" size="); com_puthex(size2); com_puts("\n");
+            //com_puts("[DRV] GET_SHARED: bad block phys=");
+            //com_puthex(phys);
+            //com_puts(" size=");
+            //com_puthex(size2);
+            //com_puts("\n");
             r->eax = (uint32_t)DRV_ERR_BADARG;
             return;
         }
@@ -312,7 +320,7 @@ void systemcall_drv_ioctl(struct regs *r)
         for (uint32_t i = 0; i < DRV_MMAP_MAX; i++)
         {
             if (!drv_mmaps[i].used || drv_mmaps[i].phys != phys ||
-                drv_mmaps[i].size != size2) continue;
+                    drv_mmaps[i].size != size2) continue;
             if (vmm_get_phys_addr(current_task->page_dir, drv_mmaps[i].va) == phys)
             {
                 um->user_va = (void *)drv_mmaps[i].va;
@@ -334,7 +342,7 @@ void systemcall_drv_ioctl(struct regs *r)
             for (uint32_t i = 0; i < DRV_MMAP_MAX; i++)
             {
                 if (drv_mmaps[i].used &&
-                    vmm_get_phys_addr(current_task->page_dir, drv_mmaps[i].va) != drv_mmaps[i].phys)
+                        vmm_get_phys_addr(current_task->page_dir, drv_mmaps[i].va) != drv_mmaps[i].phys)
                 {
                     //окно задачи, которая уже умерла — занимаем его заново
                     if (drv_mmaps[i].size >= size2)
@@ -347,7 +355,7 @@ void systemcall_drv_ioctl(struct regs *r)
             }
             if (!va)
             {
-                com_puts("[DRV] GET_SHARED: VA window exhausted\n");
+                //com_puts("[DRV] GET_SHARED: VA window exhausted\n");
                 r->eax = (uint32_t)DRV_ERR_NOMEM;
                 return;
             }
@@ -380,9 +388,13 @@ void systemcall_drv_ioctl(struct regs *r)
         }
 
         um->user_va = (void *)va;
-        com_puts("[DRV] GET_SHARED ok: phys=");
-        com_puthex(phys); com_puts(" va="); com_puthex(va);
-        com_puts(" pages="); com_puthex(pages); com_puts("\n");
+        //com_puts("[DRV] GET_SHARED ok: phys=");
+        //com_puthex(phys);
+        //com_puts(" va=");
+        //com_puthex(va);
+        //com_puts(" pages=");
+        //com_puthex(pages);
+        //com_puts("\n");
         r->eax = 0;
         return;
     }
@@ -397,9 +409,8 @@ void systemcall_drv_ioctl(struct regs *r)
 }
 
 // ------------------------------------------------------------------
-// Таймерный опрос драйверов из IRQ0. Вызывается только при
-// kernel_schedule_lock == 0; каждый timer_poll обязан быть коротким
-// и неблокирующим (см. drv_user_api_t).
+// Таймерный опрос драйверов из IRQ0. Вызывается только при kernel_schedule_lock == 0;
+// каждый timer_poll обязан быть коротким и неблокирующим (см. drv_user_api_t).
 // ------------------------------------------------------------------
 void drv_timer_poll(void)
 {

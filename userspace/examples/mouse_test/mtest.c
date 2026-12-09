@@ -42,12 +42,12 @@ int main(int argc, char *argv[])
     u_get_console_geometry(&cols, &rows, &cw, &ch);
 
     if (u_mouse_get(&x, &y, &b) != 0){
-        u_printf(4, 4, COL_TEXT, "SYS_MOUSE_GET: -1 (mouse.drv not loaded or no device)");
+        printf("SYS_MOUSE_GET: -1 (mouse.drv not loaded or no device)");
         return 1;
     }
 
-    u_printf(4, 4, COL_TEXT, "ARHeOS mouse check: move mouse, click buttons. Any key = exit");
-    u_printf(4, 4 + (int)ch, COL_OK, "cursor init: x=%d y=%d buttons=%02x", x, y, b);
+    printf("ARHeOS mouse check: move mouse, click buttons. Any key = exit");
+    printf("cursor init: x=%d y=%d buttons=%02x", x, y, b);
 
     for (;;){
         int16_t nx, ny;
@@ -69,7 +69,7 @@ int main(int argc, char *argv[])
             last_py = ny;
             x = nx; y = ny; b = nb;
 
-            u_printf(4, 4 + 2 * (int)ch, COL_TEXT,
+            printf(
                      "x=%5d y=%5d buttons=%02x %s%s%s   ",
                      x, y, b,
                      (b & U_MOUSE_BTN_LEFT)  ? "L" : "-",
@@ -77,11 +77,11 @@ int main(int argc, char *argv[])
                      (b & U_MOUSE_BTN_MIDDLE)? "M" : "-");
         }
 
-        if (u_kbhit()) break;
+        //if (u_kbhit()) break;
         u_mouse_yield();
     }
 
     if (last_px >= 0) u_clear_tile((uint32_t)last_px, (uint32_t)last_py, COL_BG);
-    u_printf(4, 4 + 3 * (int)ch, COL_TEXT, "mouse check: exit");
+    printf("mouse check: exit");
     return 0;
 }

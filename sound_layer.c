@@ -27,11 +27,10 @@
 //     не зная, какое железо под ним (AC97, SB16, ...). Драйверы, не
 //     отдающие user_api, в Ring 3 не попадают.
 //
-//Проходных snd_pcm_*/snd_mixer_* функций в слое больше нет: под ioctl-
-//моделью (drv_user.c) ядро не является клиентом звука, а Ring 3 работает
-//с драйвером напрямую через универсальные SND_UOP_* (см. userspace/
-//include/uaudio.h). Операции pcm/mixer в snd_driver_t остаются как
-//ядро-ABI на будущее (kernel-side потребители — kconsole-тесты и т.п.).
+//Ядро клиентом звукового api не является, Ring 3 работает с драйвером напрямую через
+//универсальные SND_UOP_* (см. userspace/include/uaudio.h).
+//Операции pcm/mixer в snd_driver_t остаются как ядро-ABI на будущее
+//(kernel-side потребители — kconsole-тесты и т.п.).
 //Фолбэка-драйвера (как fbdrv у графики) пока нет: пока ни один звуковой
 //драйвер не загружен, алиас "sound" не существует и drv_open("sound")
 //честно возвращает DRV_ERR_NOTFOUND.
@@ -99,7 +98,7 @@ static void snd_inject_runtime(snd_driver_t *drv)
 //Публикация активного драйвера под алиасом "sound" в реестре менеджера.
 //Повторная регистрация того же имени обновляет запись (drv_user.c),
 //поэтому смена активного драйвера просто переопределяет алиас.
-//Драйвер без user_api алиас снимает: универсального Ring 3-интерфейса нет.
+//Драйвер без user_api алиас снимает: Универсального Ring 3-интерфейса нет.
 //Драйвер с ненулевым debug1 (SND_DIAG_*: детект не прошел) алиас тоже
 //не получает: железа под ним нет, Ring 3 должен видеть живое устройство.
 static void sound_layer_publish_active(void)
@@ -127,10 +126,9 @@ int sound_layer_register_driver(snd_driver_t *drv)
         if (snd_registry[i] == drv) return SND_ERR_BUSY;
     if (snd_driver_count >= SND_DRIVERS_MAX) return SND_ERR_NOMEM;
 
-    //Внедряем рантайм и даем драйверу поздний ход: late_init читает
-    //свой /config/drivers/<имя>.cfg через cfg_api и завершает детект —
-    //заполняет pcm/mixer/debug1/debug2/longname. Только после этого
-    //решаем, годится ли драйвер в реестр
+    //Внедряем рантайм и даем драйверу поздний ход: late_init читает свой /config/drivers/<имя>.cfg
+    // через cfg_api и завершает детект — заполняет pcm/mixer/debug1/debug2/longname.
+    //Только после этого решаем, годится ли драйвер в реестр
     snd_inject_runtime(drv);
     if (drv->late_init)
     {
@@ -142,18 +140,18 @@ int sound_layer_register_driver(snd_driver_t *drv)
     snd_registry[snd_driver_count++] = drv;
 
     //Драйвер с пользовательским ioctl-интерфейсом появляется в реестре
-    //менеджера драйверов (drv_user.c) под своим именем: Ring 3 может
-    //открыть конкретное железо через SYS_DRV_OPEN(drv->name) — в том
+    //менеджера драйверов (drv_user.c) под своим именем:
+    //Ring 3 может открыть конкретное железо через SYS_DRV_OPEN(drv->name) — в том
     //числе и драйвер с ненулевым debug1 (спросить карточку/диагностику)
     if (drv->user_api)
         drv_user_register(drv->name, DESCR_SOUND_DRIVER, drv->user_api);
 
-    //автопереключение: нет активного, или новый не менее приоритетный
-    //И с найденным железом (debug1 == SND_DIAG_OK) — заодно
-    //переопределяем алиас "sound". Драйвер без железа (например sb16
-    //на машине без SB16) регистрируется, но активным не становится
+    //Автопереключение:
+    //Нет активного, или новый не менее приоритетный и с найденным железом (debug1 == SND_DIAG_OK) — заодно
+    //переопределяем алиас "sound". Драйвер без железа (например sb16 на машине без SB16)
+    //регистрируется, но активным не становится
     if (drv->debug1 == SND_DIAG_OK &&
-        (!snd_active || drv->priority >= snd_active->priority))
+            (!snd_active || drv->priority >= snd_active->priority))
     {
         snd_active = drv;
         sound_layer_publish_active();
@@ -170,7 +168,7 @@ int sound_layer_unregister_driver(const char *name)
             for (uint32_t j = i; j + 1 < snd_driver_count; j++)
                 snd_registry[j] = snd_registry[j + 1];
             snd_driver_count--;
-            //пересчёт активного: старший по priority из оставшихся
+            //пересчёт активного: Старший по priority из оставшихся
             snd_active = 0;
             for (uint32_t k = 0; k < snd_driver_count; k++)
                 if (!snd_active || snd_registry[k]->priority > snd_active->priority)
@@ -213,6 +211,7 @@ void init_sound_layer(void)
 {
     if (snd_initialized) return;
     snd_initialized = 1;
-    //Звуковых fallback-драйверов в ядре нет; пока драйвер не зарегистрирован,
-    //алиас "sound" не существует и drv_open("sound") вернёт DRV_ERR_NOTFOUND
+    //Звуковых fallback-драйверов в ядре нет;
+    //пока драйвер не зарегистрирован, алиас "sound" не существует и drv_open("sound")
+    //вернёт DRV_ERR_NOTFOUND
 }
