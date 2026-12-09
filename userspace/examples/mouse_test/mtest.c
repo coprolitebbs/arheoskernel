@@ -41,6 +41,13 @@ int main(int argc, char *argv[])
 
     u_get_console_geometry(&cols, &rows, &cw, &ch);
 
+    //Клавиатура — в RAW-режим: u_kbhit()/u_read_scancode() работают с событиями
+    //сканкодов напрямую. Без RAW SYS_READ уходит в канонический редактор строк
+    //ядра: тот вычитывает события в свой буфер, эхом правит консоль и возвращает
+    //0 ("строка не готова") — mtest видел пустое событие, а на консоли оставался
+    //активный курсор редактора
+    u_tty_set_flags(TTY_KBD_RAW, TTY_KBD_RAW);
+
     if (u_mouse_get(&x, &y, &b) != 0){
         printf("SYS_MOUSE_GET: -1 (mouse.drv not loaded or no device)");
         return 1;
@@ -82,7 +89,14 @@ int main(int argc, char *argv[])
                      (b & U_MOUSE_BTN_MIDDLE)? "M" : "-");
         }
 
-        //if (u_kbhit()) break;
+        if (u_kbhit())
+        {
+            //Выходим строго по НАЖАТИЮ (type=1). Отпускания (type=0) вычитываем
+            //и игнорируем: в кольце мог остаться "хвост" от клавиш, набранных
+            //перед запуском (FIFO — отпускание идет впереди нажатий)
+            uint32_t ev = u_read_scancode();
+            if (((ev >> 8) & 0xFF) == 1) break;
+        }
         u_mouse_yield();
     }
 
