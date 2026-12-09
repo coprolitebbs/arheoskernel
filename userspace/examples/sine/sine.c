@@ -19,12 +19,22 @@
 //
 //Попытки воспроизведения (первая удавшаяся выигрывает):
 //  1. 44100 Гц, стерео, S16_LE — основной путь (AC97, SB16 16-bit DMA);
-//  2. 44100 Гц, моно,  S16_LE — на сборках QEMU 10.x голос S16-stereo
-//     не принимает данные (passthrough голос), моно-конверсия работает;
+//  2. 44100 Гц, моно,  S16_LE — запасной;
 //  3. 44100 Гц, стерео, S8     — 8-битный DMA; мертвые комбинации
 //     драйвер сам отклоняет через SND_ERR_BADFORMAT после верификации
-//     старта (по IRQ-статусу DSP), так что попытка либо играет, либо
-//     мгновенно пропускается.
+//     старта (по IRQ-статусу DSP и движению счетчика 8237), так что
+//     попытка либо играет, либо быстро пропускается.
+//
+//РЕД.: раньше основная попытка «застилалась» на живом железе по двум
+//причинам, обе исправлены:
+//  - драйвер SB16 программировал 16-битный DMA по неверным портам
+//    (адрес/счет ch5 уходили в 0xC2/0xC4 вместо 0xC4/0xC6) — канал
+//    стартовал без счетчика, передача не шла (см. sb16_driver.c);
+//  - свой счетчик застила тикал по ИТЕРАЦИЯМ yield-цикла: планировщик
+//    крутит задачу тысячи раз в секунду, и «застил» фиксировался через
+//    ~50 мс — задолго до первого completion кольца (186 мс на 44100).
+//    Теперь застил считается по СИСТЕМНЫМ ТИКАМ (get_ticks, 100 Гц):
+//    ~1.5 с без движения hw_pos = путь мертв.
 //
 //Ожидание места в кольце и хвоста потока — с контролем ЗАСТИЛА: если
 //hw_pos не двигается ~1.5 с при непустом потоке, попытка считается
@@ -43,7 +53,11 @@
 #define SECONDS     3u
 #define AMPLITUDE   12000        //~ -14 dBFS
 #define GEN_FRAMES  256          //генерируем кусками по 256 кадров
-#define STALL_TICKS 150          //~1.5 с без прогресса = застил
+#define STALL_TICKS 150          //~1.5 с (ТИКИ 100 Гц) без прогресса = застил.
+//РЕД.: счетчик застила — по СИСТЕМНЫМ ТИКАМ (get_ticks), а не по числу
+//итераций yield-цикла: yield() не привязан к тику, планировщик крутит
+//задачу тысячи раз в секунду, и итерационный счетчик срабатывал за
+//~50 мс — задолго до первого completion кольца (186 мс на 44100).
 
 //step = FREQ * (2^32 / rate) — целочисленное приближение фазового шага
 #define PHASE_STEP(rate) (FREQ_HZ * (0xFFFFFFFFu / (rate)))
@@ -61,52 +75,60 @@ static uint32_t frame_bytes(uint32_t channels, uint32_t format)
 static int wait_space(uint32_t bytes, uint32_t *last_hw, uint32_t *stall,
                       int started)
 {
+    uint32_t last_progress = get_ticks();   //РЕД.: тик последнего прогресса
     for (;;)
     {
         snd_uctl_t *c = audio_ctl();
         uint32_t ahead = c->sw_pos - c->hw_pos;      //беззнаково, wrap-safe
         if (ahead > c->ring_bytes) ahead = c->ring_bytes;
         if (c->ring_bytes - ahead >= bytes) return 0;
-        if (started && c->state != SND_UST_RUNNING) return -1;
+        uint32_t now = get_ticks();
         if (c->state == SND_UST_RUNNING)
         {
             //застил считаем только на бегущем потоке: до START (прелоад)
             //позиция железа законно стоит на нуле
-            if (c->hw_pos == *last_hw)
-            {
-                if (++*stall >= STALL_TICKS) return -1;
-            }
-            else
+            if (c->hw_pos != *last_hw)
             {
                 *stall = 0;
                 *last_hw = c->hw_pos;
+                last_progress = now;
+            }
+            else if (now - last_progress >= STALL_TICKS)
+            {
+                return -1;
             }
         }
         else
         {
             *stall = 0;
             *last_hw = c->hw_pos;
+            last_progress = now;
+            if (started) return -1;      //поток остановлен драйвером
         }
         yield();
     }
 }
 
 //Ожидание доигрывания хвоста: 0 — всё сыграно, -1 — застил
+//РЕД.: застил — по тикам (см. wait_space), не по итерациям yield
 static int wait_drain(uint32_t *last_hw, uint32_t *stall)
 {
+    uint32_t last_progress = get_ticks();
     for (;;)
     {
         snd_uctl_t *c = audio_ctl();
         if (c->hw_pos >= c->sw_pos) return 0;
+        uint32_t now = get_ticks();
         if (c->state != SND_UST_RUNNING) return -1;
-        if (c->hw_pos == *last_hw)
-        {
-            if (++*stall >= STALL_TICKS) return -1;
-        }
-        else
+        if (c->hw_pos != *last_hw)
         {
             *stall = 0;
             *last_hw = c->hw_pos;
+            last_progress = now;
+        }
+        else if (now - last_progress >= STALL_TICKS)
+        {
+            return -1;
         }
         yield();
     }
@@ -131,8 +153,7 @@ static uint32_t gen_s16(int16_t *out, uint32_t frames, uint32_t *phase,
     return frames * 2 * 2;
 }
 
-//Генерация МОНО-кадров S16 (путь QEMU 10.x: mono-конверсия голоса
-//принимает данные, passthrough стерео — нет); возврат — БАЙТЫ
+//Генерация МОНО-кадров S16 (запасной путь при мертвом стерео); возврат — БАЙТЫ
 static uint32_t gen_s16_mono(int16_t *out, uint32_t frames, uint32_t *phase,
                              uint32_t step)
 {
@@ -246,8 +267,8 @@ int main(int argc, char *argv[])
         return 0;
     }
 
-    //Попытка 2: S16_LE моно (QEMU 10.x не принимает данные стерео-голоса,
-    //моно-конверсия работает; мертвую комбинацию драйвер отклонит сразу)
+    //Попытка 2: S16_LE моно (запасной путь; мертвую комбинацию драйвер
+    //отклонит после верификации старта)
     printf("sine: S16 stereo stalled, trying mono...\n");
     audio_stop();
     if (run_stream(44100, 1, SND_FMT_S16_LE) == 0)
