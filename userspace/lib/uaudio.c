@@ -58,69 +58,64 @@ static uint32_t audio_space(void)
     return rb - ahead;
 }
 
-int audio_init(void)
+//Подключение к конкретному открытому драйверу: валидация типа, shared-
+//памяти и живости железа. 0 = подключено (h/ctl/ring заполнены).
+//Кандидат без железа (например ac97 на машине без контроллера) открывается
+//успешно — драйвер регистрируется под своим именем даже без железа, —
+//но GET_SHARED у него откажет; caller обязан закрыть его и перейти к
+//следующему имени, а не разваливаться целиком
+static int audio_connect(int hh)
 {
-    if (ctl) return 0;                            //уже подключены
-
-    int rc_last = DRV_ERR_NOTFOUND;
-    int hh = -1;
-    for (uint32_t i = 0; i < sizeof(audio_names) / sizeof(audio_names[0]); i++)
-    {
-        hh = drv_open(audio_names[i]);
-        if (hh >= 0) break;
-        rc_last = hh;
-    }
-    if (hh < 0) return rc_last;
-
-    int rc = DRV_ERR_GENERIC;
-
     //Проверяем, что это действительно звуковой драйвер с shared-памятью
     drv_info_t di;
     if (drv_ioctl(hh, DRV_IOCTL_GET_INFO, &di, sizeof(di)) != 0 ||
         di.type != DESCR_SOUND_DRIVER)
-    {
-        rc = DRV_ERR_NOTFOUND;
-        goto fail;
-    }
+        return DRV_ERR_NOTFOUND;
     if (!(di.flags & DRV_UF_MMAP))
-    {
-        rc = DRV_ERR_UNSUPPORTED;                 //PIO-драйвер без кольца (v1)
-        goto fail;
-    }
+        return DRV_ERR_UNSUPPORTED;               //PIO-драйвер без кольца (v1)
 
     drv_shared_map_t map;
     if (drv_ioctl(hh, DRV_IOCTL_GET_SHARED, &map, sizeof(map)) != 0)
-    {
-        rc = DRV_ERR_GENERIC;
-        goto fail;
-    }
+        return DRV_ERR_STATE;                     //железа нет (или занято)
 
     snd_uctl_t *c = (snd_uctl_t *)map.user_va;
     if (c->magic != SND_UCTL_MAGIC || c->abi != SND_UCTL_ABI)
-    {
-        rc = DRV_ERR_UNSUPPORTED;                 //чужой/новый контракт
-        goto fail;
-    }
+        return DRV_ERR_UNSUPPORTED;               //чужой/новый контракт
     if (!c->enabled)
-    {
-        rc = DRV_ERR_STATE;                       //железа нет
-        goto fail;
-    }
+        return DRV_ERR_STATE;                     //железа нет
     if (c->ring_bytes == 0 || c->buf_bytes == 0 ||
         c->ring_bytes % c->buf_bytes != 0)
-    {
-        rc = DRV_ERR_UNSUPPORTED;                 //битая геометрия кольца
-        goto fail;
-    }
+        return DRV_ERR_UNSUPPORTED;               //битая геометрия кольца
 
     h    = hh;
     ctl  = c;
     ring = (uint8_t *)map.user_va + c->ring_off;
     return 0;
+}
 
-fail:
-    drv_close(hh);
-    return rc;
+int audio_init(void)
+{
+    if (ctl) return 0;                            //уже подключены
+
+    int rc_last = DRV_ERR_NOTFOUND;
+    for (uint32_t i = 0; i < sizeof(audio_names) / sizeof(audio_names[0]); i++)
+    {
+        int hh = drv_open(audio_names[i]);
+        if (hh < 0)
+        {
+            rc_last = hh;                         //имени нет в реестре
+            continue;
+        }
+        int rc = audio_connect(hh);
+        if (rc == 0) return 0;                    //подключились
+        //Кандидат есть, но негоден (нет железа/контракта) — закрываем и
+        //пробуем следующее имя. Раньше первый же открытый, но пустой
+        //"ac97" перехватывал подключение, и живой "sb16" за ним уже
+        //не пробовался — sine/beep "не видели" звук на таких машинах
+        rc_last = rc;
+        drv_close(hh);
+    }
+    return rc_last;
 }
 
 void audio_shutdown(void)

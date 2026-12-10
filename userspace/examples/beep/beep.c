@@ -15,21 +15,19 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-//beep.c — тест драйверного ioctl-интерфейса ТОЛЬКО для AC97.
+//beep.c — проверка звука: карточка AC97 + воспроизведение через uaudio.
 //
-//Вся схема:
-//  1. drv_open("ac97")                    — один syscall SYS_DRV_OPEN;
-//  2. drv_ioctl(GET_SHARED)               — один syscall, раздается общая память;
-//  3. старт/стоп — по одному syscall SND_UOP_START/SND_UOP_STOP
-//     (универсальные звуковые op-коды, одинаковые у всех звуковых
-//     драйверов; AC97-специфичный AC97_OP_GET_INFO использует только
-//     для карточки кодека);
-//  4. само воспроизведение: Ring 3 пишет семплы прямо в shared-кольцо и
-//     двигает ctl->sw_pos, позиция железа приходит через ctl->hw_pos,
-//     который обновляет driver timer_poll из IRQ0.
+//Этап 1 (карточка): drv_open("ac97") + приватный AC97_OP_GET_INFO — тест
+//AC97-интерфейса и карточка кодека (ID, VRA). На машине с ICH-контроллером
+//(CF-18, QEMU с -device AC97) драйвер ответит enabled=1; на машине без
+//контроллера — enabled=0, это штатный ответ, а не ошибка: причину отказа
+//детекта смотри в логе загрузки (строки "SND ac97: ...").
 //
-//Сигнал: 440 Гц, треугольник, 5 секунд, стерео S16_LE, целочисленная арифметика
-//(без FPU и 64-битного деления).
+//Этап 2 (воспроизведение): общая библиотека uaudio подключается к активному
+//звуковому драйверу (алиас "sound"; сама перебирает кандидатов и пропускает
+//драйверы без железа) — на CF-18 это ac97, в QEMU с одним sb16 — sb16.
+//Сигнал: 440 Гц, треугольник, 5 секунд, стерео S16_LE, целочисленная
+//арифметика (без FPU и 64-битного деления).
 
 #include "../../include/ustd.h"
 #include "../../include/udrv.h"
@@ -38,15 +36,14 @@
 #define BEEP_FREQ_HZ     440u
 #define BEEP_SECONDS     5u
 #define BEEP_AMPLITUDE   12000        //~ -14 dBFS
-//step = FREQ * 2^32 / RATE; 2^32/48000 = 89590 (целочисленное приближение)
-#define PHASE_STEP       (BEEP_FREQ_HZ * 89590u)
+//Шаг фазы: step = FREQ * 2^32 / RATE. Считается в 32 бита от ФАКТИЧЕСКОЙ
+//частоты драйвера (sb16 зажимает 48000 до 44100, ac97 оставляет 48000):
+//step = FREQ * (0xFFFFFFFF / RATE) — одно 32-битное деление, без 64-битного
+//деления и FPU
 
-#define START_BUFFERS    8            //столько буферов залить до START
-
-static uint32_t beep_frame(int16_t *out, uint32_t frames, uint32_t rate,
+static uint32_t beep_frame(int16_t *out, uint32_t frames, uint32_t step,
                            uint32_t *phase)
 {
-    (void)rate;
     //Генерируем фреймы стерео-кадров треугольной волны;
     //Возврат — число записанных байт (frames * каналы * 2)
     for (uint32_t i = 0; i < frames; i++)
@@ -56,7 +53,7 @@ static uint32_t beep_frame(int16_t *out, uint32_t frames, uint32_t rate,
         if (p16 < 0x8000u) v = (int32_t)(p16 - 0x4000u);      //-0x4000..0x3FFF
         else               v = (int32_t)(0xC000u - p16);      //+0x3FFF..-0x4000
         v = v * (int32_t)BEEP_AMPLITUDE / 0x4000;
-        *phase += PHASE_STEP;
+        *phase += step;
         int16_t s = (int16_t)v;
         out[i * 2 + 0] = s;
         out[i * 2 + 1] = s;
@@ -69,131 +66,124 @@ int main(int argc, char *argv[])
     (void)argc;
     (void)argv;
 
+    //Этап 1: карточка AC97 через приватный ioctl (тест AC97-интерфейса).
+    //Драйвер открывается даже без железа — это нормально, спрашиваем карточку
     u_printf(16, 200, 0x00FFFF00, "beep: opening driver '%s'...", AC97_DRV_NAME);
     int h = drv_open(AC97_DRV_NAME);
-    if (h < 0)
+    if (h >= 0)
     {
-        u_printf(16, 232, 0x00FF4040, "beep: drv_open failed: %d", h);
-        return 1;
-    }
-
-    ac97_info_t info;
-    if (drv_ioctl(h, AC97_OP_GET_INFO, &info, sizeof(info)) != 0)
-    {
-        u_printf(16, 232, 0x00FF4040, "beep: GET_INFO failed");
-        drv_close(h);
-        return 1;
-    }
-    if (!info.enabled)
-    {
-        u_printf(16, 232, 0x00FF4040, "beep: ac97 disabled (no controller)");
-        drv_close(h);
-        return 1;
-    }
-    u_printf(16, 232, 0x00FFFF00, "beep: codec %x:%x enabled=%d vra=%d rate=%d",
-             info.vendor_id1, info.vendor_id2, info.enabled, info.vra, info.rate);
-
-    //Отображаем shared-блок драйвера в свою память
-    drv_shared_map_t map;
-    if (drv_ioctl(h, DRV_IOCTL_GET_SHARED, &map, sizeof(map)) != 0)
-    {
-        u_printf(16, 264, 0x00FF4040, "beep: GET_SHARED failed");
-        drv_close(h);
-        return 1;
-    }
-    ac97_ctl_t *ctl = (ac97_ctl_t *)map.user_va;
-    uint8_t *ring = (uint8_t *)map.user_va + ctl->ring_off;
-    u_printf(16, 264, 0x00FFFF00, "beep: shared @%x size=%d ring=%d buf=%d x%d",
-             map.user_va, map.size, ctl->ring_bytes, ctl->buf_bytes, ctl->nbufs);
-
-    //Параметры: 48 кГц стерео S16_LE (значения по умолчанию драйвера)
-    snd_uparams_t prm;
-    prm.rate = 48000;
-    prm.channels = 2;
-    prm.format = SND_FMT_S16_LE;
-    if (drv_ioctl(h, SND_UOP_SET_PARAMS, &prm, sizeof(prm)) != 0)
-    {
-        u_printf(16, 296, 0x00FF4040, "beep: SET_PARAMS failed");
-        drv_close(h);
-        return 1;
-    }
-    if (drv_ioctl(h, SND_UOP_PREPARE, 0, 0) != 0)
-    {
-        u_printf(16, 296, 0x00FF4040, "beep: PREPARE failed");
-        drv_close(h);
-        return 1;
-    }
-
-    uint32_t rate = ctl->rate;
-    uint32_t ring_size = ctl->ring_bytes;
-    uint32_t bufb = ctl->buf_bytes;
-    //Длина потока: 5 c, округленная вниз до целых буферов — DMA подкармливается
-    //только полными буферами, хвост короче буфера не сыграет и beep завис бы
-    uint32_t total_bytes = (rate * 2 * 2 * BEEP_SECONDS / ctl->buf_bytes)
-                           * ctl->buf_bytes;
-
-    //Прелоад: START_BUFFERS буферов, чтобы DMA стартовал с запасом
-    uint32_t phase = 0;
-    uint32_t sw = 0;
-    for (uint32_t k = 0; k < START_BUFFERS; k++)
-    {
-        sw += beep_frame((int16_t *)(ring + sw), bufb / 4, rate, &phase);
-    }
-    ctl->sw_pos = sw;
-
-    if (drv_ioctl(h, SND_UOP_START, 0, 0) != 0)
-    {
-        u_printf(16, 296, 0x00FF4040, "beep: START failed");
-        drv_close(h);
-        return 1;
-    }
-
-    //Горячий цикл: Дозаписываем кольцо, поддерживая запас в два буфера.
-    uint32_t next_report = rate * 2 * 2;    //Отчет раз в секунду
-    while (ctl->hw_pos < total_bytes)
-    {
-        uint32_t hw = ctl->hw_pos;
-        uint32_t ahead = sw - hw;
-
-        if (sw < total_bytes && ahead < ring_size - 2 * bufb)
+        ac97_info_t info;
+        if (drv_ioctl(h, AC97_OP_GET_INFO, &info, sizeof(info)) == 0)
         {
-            //Сколько байт можно доложить сейчас
-            uint32_t n = total_bytes - sw;
-            uint32_t limit = (ring_size - 2 * bufb) - ahead;
-            if (n > limit) n = limit;
-            if (n > 0)
+            if (info.enabled)
+                u_printf(16, 232, 0x00FFFF00,
+                         "beep: codec %x:%x vra=%d rate=%d (ac97)",
+                         info.vendor_id1, info.vendor_id2, info.vra, info.rate);
+            else
+                u_printf(16, 232, 0x00FF8080,
+                         "beep: ac97 has no controller (see boot log 'SND ac97: ...')");
+        }
+        else
+        {
+            u_printf(16, 232, 0x00FF8080, "beep: ac97 GET_INFO failed");
+        }
+        drv_close(h);
+    }
+    else
+    {
+        u_printf(16, 232, 0x00FF8080, "beep: drv_open(ac97) failed: %d", h);
+    }
+
+    //Этап 2: воспроизведение через uaudio — подключаемся к активному
+    //звуковому драйверу. На машине без контроллера AC97 (в QEMU с одним
+    //sb16) это будет sb16: библиотека перебирает кандидатов и пропускает
+    //драйверы без железа, вместо того чтобы падать на первом открытом
+    int rc = audio_init();
+    if (rc != 0)
+    {
+        u_printf(16, 264, 0x00FF4040,
+                 "beep: no usable audio driver (rc=%d)", rc);
+        return 1;
+    }
+
+    snd_uctl_t *ctl = audio_ctl();
+    audio_volume(SND_MIX_CH_MASTER, 90, 90);
+    if (audio_configure(48000, 2, SND_FMT_S16_LE) != 0)
+    {
+        u_printf(16, 264, 0x00FF4040, "beep: audio_configure failed");
+        audio_shutdown();
+        return 1;
+    }
+
+    uint32_t rate = ctl->rate;                //фактическая (sb16 может зажать)
+    uint32_t bufb = ctl->buf_bytes;
+    uint32_t step = BEEP_FREQ_HZ * (0xFFFFFFFFu / rate);   //см. коммент выше
+    //Длина потока: 5 c, округленная вниз до целых аппаратных буферов —
+    //DMA двигается буферами, хвост короче буфера не сыграет
+    uint32_t total = (rate * 2 * 2 * BEEP_SECONDS / bufb) * bufb;
+
+    u_printf(16, 264, 0x00FFFF00,
+             "beep: playing %d Hz triangle, %d s (ring=%d buf=%d)",
+             BEEP_FREQ_HZ, BEEP_SECONDS, ctl->ring_bytes, bufb);
+
+    //Генерация в bounce-буфер; audio_play сам ждет места в кольце
+    //(audio_wait внутри) и коммитит по кольцу с любыми границами
+    static uint8_t chunk[4096];
+    uint32_t phase = 0;
+    uint32_t done = 0;
+    //Старт после двух залитых буферов. Больше нельзя: usable у audio_play =
+    //ring_bytes - 2*buf_bytes, и прелоад крупнее (как 4 буфера у sb16 с
+    //кольцом ровно в 4 буфера) упирался бы в этот лимит, audio_play легально
+    //отказывал бы на остановленном потоке (space не растет, пока DMA стоит)
+    uint32_t preload = 2 * bufb;
+    if (preload > ctl->ring_bytes / 2)
+        preload = ctl->ring_bytes / 2;
+    uint32_t next_report = rate * 2 * 2;      //отчет раз в секунду
+    int started = 0;
+    while (done < total)
+    {
+        uint32_t n = total - done;
+        if (n > sizeof(chunk)) n = sizeof(chunk);
+        n &= ~3u;                             //кратно стерео-кадру (4 Б)
+        beep_frame((int16_t *)chunk, n / 4, step, &phase);
+        if (audio_play(chunk, n) != 0)
+        {
+            u_printf(16, 296, 0x00FF4040,
+                     "beep: audio_play failed at %d", done);
+            audio_stop();
+            audio_shutdown();
+            return 1;
+        }
+        done += n;
+
+        //Стартуем, когда в кольце уже есть запас
+        if (!started && done >= preload && ctl->state == SND_UST_STOPPED)
+        {
+            if (audio_start() != 0)
             {
-                n &= ~3u;                    //n кратно 4 байт (стерео-кадр)
-                uint32_t pos = sw % ring_size;
-                if (pos + n > ring_size)     //Не рвем кадр о конец кольца (goatse получится)
-                {
-                    uint32_t head = ring_size - pos;
-                    beep_frame((int16_t *)(ring + pos), head / 4, rate, &phase);
-                    beep_frame((int16_t *)ring, (n - head) / 4, rate, &phase);
-                }
-                else
-                {
-                    beep_frame((int16_t *)(ring + pos), n / 4, rate, &phase);
-                }
-                sw += n;
-                ctl->sw_pos = sw;            //сначала данные, потом указатель
+                u_printf(16, 296, 0x00FF4040, "beep: audio_start failed");
+                audio_shutdown();
+                return 1;
             }
+            started = 1;
         }
 
-        if (hw >= next_report)
+        if (ctl->hw_pos >= next_report)
         {
             u_printf(16, 296, 0x00FFFF00,
-                     "beep: played %d%% (hw=%d sw=%d underruns=%d) ",
-                     (int)(hw * 100 / total_bytes), hw, sw, ctl->underruns);
+                     "beep: played %d%% (underruns=%d) ",
+                     (int)(ctl->hw_pos * 100 / total), ctl->underruns);
             next_report += rate * 2 * 2;
         }
-        yield();
     }
 
-    drv_ioctl(h, SND_UOP_STOP, 0, 0);
+    if (audio_drain() != 0)
+        u_printf(16, 296, 0x00FF8080,
+                 "beep: drain interrupted (underruns=%d)", ctl->underruns);
+    audio_stop();
     u_printf(16, 328, 0x0000FF00,
              "beep: done. underruns=%d overruns=%d", ctl->underruns, ctl->overruns);
 
-    drv_close(h);
+    audio_shutdown();
     return 0;
 }

@@ -279,7 +279,8 @@ $CC $USER_CCFLAGS_ELF -c userspace/examples/gputest/gputest.c -o bin/u_gputest.o
 #mouse test — u_mouse_elf.o не передаем в -c (там он молча игнорируется),
 #он линкуется в mtest.elf ниже
 $CC $USER_CCFLAGS_ELF -c userspace/examples/mouse_test/mtest.c -o bin/u_mtest.o
-#beep — тест ioctl-интерфейса драйверов на AC97 (приватный AC97_OP_GET_INFO + универсальные SND_UOP_*)
+#beep — проверка звука: карточка AC97 (приватный AC97_OP_GET_INFO) + воспроизведение
+#через общую библиотеку uaudio (линкуется u_uaudio_elf.o, как у sine)
 #ВНИМАНИЕ: имя объекта должно СОВПАДАТЬ со строкой линковки beep.elf ниже
 #(bin/u_beep_elf.o). Раньше тут было u_beep.o, а линковался u_beep_elf.o —
 #старый объект из прошлых сборок (bin/ не чистился), и в beep.elf попадал
@@ -377,7 +378,7 @@ $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_memory_elf.o bin/u_lib_elf.o bin/u_u
 $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_ugraph_elf.o bin/u_graphinfo.o -o bin/graphinfo.elf
 $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_lib_elf.o bin/u_df.o -o bin/df.elf
 $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_memory_elf.o bin/u_lib_elf.o bin/u_arcom_ui.o bin/u_arcom_core.o bin/u_arcom_ah.o bin/u_arcom_am.o -o bin/arcom.elf
-$LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_udrv_elf.o bin/u_beep_elf.o -o bin/beep.elf
+$LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_udrv_elf.o bin/u_uaudio_elf.o bin/u_beep_elf.o -o bin/beep.elf
 $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_udrv_elf.o bin/u_uaudio_elf.o bin/u_sine_elf.o -o bin/sine.elf
 #Sound blaster config
 $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_udrv_elf.o bin/u_sbconfig.o -o bin/sbconfig.elf

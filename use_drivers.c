@@ -511,11 +511,43 @@ int load_additional_drivers(cfg_file_t *cfg)
                 else
                 {
                     int snd_reg = sound_layer_register_driver(sdrv);
-                    //longname печатаем всегда.
-                    //Живой драйвер показывает найденное железо ("SB16 DSP 4.5 @220h ..."),
-                    //а зарегистрированный без железа (user_api без pcm/mixer,
-                    //ненулевой debug1) — причину, почему алиас "sound" не его
-                    load_screen_add_string("SND: %s -> %s", drv_name, sdrv->longname);
+                    //Живой драйвер (debug1 == SND_DIAG_OK) показывает найденное
+                    //железо ("Intel ICH AC'97 codec 8384:7650 ..."). Драйвер,
+                    //зарегистрированный без железа (user_api без pcm/mixer,
+                    //ненулевой debug1) — ПРИЧИНУ, почему алиас "sound" не его.
+                    //Печатать longname безусловно было нельзя: у драйвера со
+                    //статическим longname такая строка неотличима от
+                    //"железо найдено" и вводит в заблуждение при чтении лога
+                    if (sdrv->debug1 == SND_DIAG_OK)
+                    {
+                        load_screen_add_string("SND: %s -> %s", drv_name, sdrv->longname);
+                    }
+                    else
+                    {
+                        switch (sdrv->debug1)
+                        {
+                        case SND_DIAG_NO_HW:
+                            load_screen_add_string("SND %s: audio hardware not found (addr=%x)",
+                                                   drv_name, sdrv->debug2);
+                            break;
+                        case SND_DIAG_BAD_RESOURCE:
+                            load_screen_add_string("SND %s: bad IO resource (val=%x)",
+                                                   drv_name, sdrv->debug2);
+                            break;
+                        case SND_DIAG_NOT_READY:
+                            load_screen_add_string("SND %s: hardware not ready (val=%x)",
+                                                   drv_name, sdrv->debug2);
+                            break;
+                        case SND_DIAG_PROBE_FAILED:
+                            load_screen_add_string("SND %s: hardware probe failed (val=%x)",
+                                                   drv_name, sdrv->debug2);
+                            break;
+                        default:
+                            load_screen_add_string("SND %s: detect failed (diag=%d val=%x)",
+                                                   drv_name, (int)sdrv->debug1, sdrv->debug2);
+                            break;
+                        }
+                    }
                     com_puts("[SND] registered res=");
                     com_puthex(snd_reg);
                     com_puts(")\n");

@@ -227,14 +227,16 @@ static const snd_mixer_ops_t ac97_mixer_ops =
 
 //drv_user_api_t определяется ниже (нужны ac97_ioctl/ac97_timer_poll)
 
-//Диагностика детекта (st.diag; расшифровку печатает use_drivers.c на
-//загрузочном экране по образцу MPST_* драйвера мыши — на момент driver_main
-//рантайм ядра еще не пришит, печатать самому некуда)
-#define AC97_DIAG_OK              0
-#define AC97_DIAG_NO_PCI          1   //нет контроллера класса 0x0401
-#define AC97_DIAG_NOT_IO          2   //BAR0/BAR1 не IO (diag_val: bar0)
-#define AC97_DIAG_CODEC_NOT_READY 3   //GS_S0CR не встал (diag_val: GLOB_STA)
-#define AC97_DIAG_CODEC_PROBE     4   //проба кодека не прошла (diag_val: ID1)
+//Диагностика детекта (st.diag). Коды — SND_DIAG_* из driver_sound_layer.h:
+//значения совпадали исторически, теперь привязка явная, чтобы расшифровка
+//use_drivers.c и выбор активного драйвера в sound_layer (debug1 == SND_DIAG_OK)
+//никогда не разошлись с драйвером. Детект выполняется в late_init — рантайм
+//уже пришит, поэтому причину отказа драйвер печатает и сам (printf_ptr)
+#define AC97_DIAG_OK              SND_DIAG_OK            //железо найдено
+#define AC97_DIAG_NO_PCI          SND_DIAG_NO_HW         //нет контроллера класса 0x0401
+#define AC97_DIAG_NOT_IO          SND_DIAG_BAD_RESOURCE  //BAR0/BAR1 не IO (diag_val: bar0)
+#define AC97_DIAG_CODEC_NOT_READY SND_DIAG_NOT_READY     //GS_S0CR не встал (diag_val: GLOB_STA)
+#define AC97_DIAG_CODEC_PROBE     SND_DIAG_PROBE_FAILED  //проба кодека не прошла (diag_val: ID1)
 
 // =====================================================================
 //  Портовый ввод-вывод PCI (конфигурация — механизм #1)
@@ -270,7 +272,41 @@ static void io_delay(void)
 
 static uint16_t codec_read(uint32_t reg)
 {
+    //На реальном ICH семафор обязателен и перед ЧТЕНИЕМ NAM: чтение при
+    //занятом AC-link возвращает мусор (0/0xFFFF). QEMU CAS игнорирует,
+    //поэтому в эмуляторе дефект не проявлялся, а на реальном железе
+    //он превращал vendor ID в "кодека нет"
+    for (int i = 0; i < 200; i++)
+    {
+        if ((inb(st.nabm + AC97_CAS) & 1) == 0) break;
+        if (st.yield_ptr) st.yield_ptr();
+        else io_delay();
+    }
     return inw(st.nam + reg);
+}
+
+//Ждем готовность первичного кодека (GS_S0CR), ~1 c на попытку:
+//после cold reset кодеку нужно время на самотест (QEMU поднимает
+//S0CR мгновенно, реальный ICH — нет)
+static int ac97_wait_codec_ready(void)
+{
+    uint32_t deadline = 1000000;
+    while (deadline--)
+    {
+        if (inl(st.nabm + AC97_GLOB_STA) & GS_S0CR) return 1;
+        io_delay();
+    }
+    return 0;
+}
+
+//Cold reset кодека с RMW GLOB_CNT (не затираем прочие биты) и удержанием
+//достаточным для реального ICH6/STAC9750 (QEMU сброс игнорирует)
+static void ac97_cold_reset(void)
+{
+    uint32_t gc = inl(st.nabm + AC97_GLOB_CNT);
+    outl(st.nabm + AC97_GLOB_CNT, gc | GC_CR);
+    for (int i = 0; i < 2000; i++) io_delay();
+    outl(st.nabm + AC97_GLOB_CNT, gc & ~GC_CR);
 }
 
 static void codec_write(uint32_t reg, uint16_t val)
@@ -412,18 +448,18 @@ static void ac97_hw_init(void)
     pci_write_dword(bus, dev, func, PCI_CFG_CMD, cmd);
 
     //4. Cold reset кодека (QEMU игнорирует, реальный ICH — нужен)
-    outl(st.nabm + AC97_GLOB_CNT, GC_CR);
-    for (int i = 0; i < 200; i++) io_delay();
-    outl(st.nabm + AC97_GLOB_CNT, 0);
+    ac97_cold_reset();
 
-    //5. Ждем готовность первичного кодека (GS_S0CR), до ~2 c
-    uint32_t deadline = 2000000;
-    while (deadline--)
+    //5. Ждем готовность первичного кодека (GS_S0CR). Если не дождались —
+    //повторяем cold reset (некоторые BIOS оставляют AC-link в состоянии,
+    //где первая проба принимается кодеком до инициализации) и ждем еще раз
+    if (!ac97_wait_codec_ready())
     {
-        if (inl(st.nabm + AC97_GLOB_STA) & GS_S0CR) break;
-        io_delay();
+        if (st.printf_ptr)
+            st.printf_ptr("AC97: codec not ready after 1st cold reset, retrying\n");
+        ac97_cold_reset();
     }
-    if (!(inl(st.nabm + AC97_GLOB_STA) & GS_S0CR))
+    if (!ac97_wait_codec_ready())
     {
         st.enabled = 0;
         st.diag = AC97_DIAG_CODEC_NOT_READY;
@@ -433,9 +469,16 @@ static void ac97_hw_init(void)
         return;
     }
 
-    //6. Проба кодека: vendor ID. 0xFFFF/0 — кодека нет
-    st.vendor_id1 = codec_read(AC97_REG_VENDOR_ID1);
-    st.vendor_id2 = codec_read(AC97_REG_VENDOR_ID2);
+    //6. Проба кодека: vendor ID. 0xFFFF/0 — кодека нет либо чтение попало
+    //на занятый AC-link; сразу после готовности пробуем несколько раз
+    for (int attempt = 0; attempt < 5; attempt++)
+    {
+        st.vendor_id1 = codec_read(AC97_REG_VENDOR_ID1);
+        st.vendor_id2 = codec_read(AC97_REG_VENDOR_ID2);
+        if (st.vendor_id1 != 0xFFFF && st.vendor_id1 != 0 &&
+            st.vendor_id2 != 0xFFFF && st.vendor_id2 != 0) break;
+        for (int i = 0; i < 500; i++) io_delay();
+    }
     if (st.vendor_id1 == 0xFFFF || st.vendor_id1 == 0 ||
         st.vendor_id2 == 0xFFFF || st.vendor_id2 == 0)
     {
@@ -468,6 +511,7 @@ static void ac97_hw_init(void)
     outb(st.nabm + AC97_PO_CR, 0);
     outb(st.nabm + AC97_PO_SR, SR_WCLEAR);
 
+    st.diag = AC97_DIAG_OK;
     st.enabled = 1;
     if (st.printf_ptr)
         st.printf_ptr("AC97: ICH @%x/%x codec %x:%x VRA=%d found\n",
@@ -1052,6 +1096,71 @@ static int ac97_mixer_get_mute(void *priv, uint32_t channel, int *mute)
 }
 
 // =====================================================================
+//  late_init: детект железа с уже пришитым рантаймом ядра.
+//  sound_layer_register_driver() вызывает его ПОСЛЕ snd_inject_runtime
+//  (printf/yield/DMA/cfg_api доступны) и ДО решения о реестре/активации —
+//  тот же паттерн, что у sb16. Вся диагностика теперь реально печатается
+//  в лог: раньше ac97_hw_init вызывался из driver_main, где printf_ptr
+//  еще NULL, и все сообщения детекта терялись. longname честно отражает
+//  состояние: либо найденный кодек, либо причину отказа
+// =====================================================================
+
+static void ac97_build_longname(void)
+{
+    char v[12];
+    strcpy(snd.longname, "Intel ICH AC'97 codec ");
+    uitoa(st.vendor_id1, v, 16); strcat(snd.longname, v);
+    strcat(snd.longname, ":");
+    uitoa(st.vendor_id2, v, 16); strcat(snd.longname, v);
+    strcat(snd.longname, " (bus master PCM, DMA ring)");
+}
+
+static void ac97_build_diag_longname(void)
+{
+    switch (st.diag)
+    {
+    case AC97_DIAG_NO_PCI:
+        strcpy(snd.longname, "Intel ICH AC'97 (no PCI controller)"); break;
+    case AC97_DIAG_NOT_IO:
+        strcpy(snd.longname, "Intel ICH AC'97 (BARs are not IO)"); break;
+    case AC97_DIAG_CODEC_NOT_READY:
+        strcpy(snd.longname, "Intel ICH AC'97 (codec not ready)"); break;
+    case AC97_DIAG_CODEC_PROBE:
+        strcpy(snd.longname, "Intel ICH AC'97 (codec probe failed)"); break;
+    default:
+        strcpy(snd.longname, "Intel ICH AC'97 (detect failed)"); break;
+    }
+}
+
+static int ac97_late_init(void *priv)
+{
+    (void)priv;
+    ac97_sync_runtime();
+
+    ac97_hw_init();
+
+    if (st.enabled)
+    {
+        ac97_build_longname();
+        snd.pcm   = &ac97_pcm_ops;
+        snd.mixer = &ac97_mixer_ops;
+        snd.debug1 = SND_DIAG_OK;
+        snd.debug2 = 0;
+    }
+    else
+    {
+        ac97_build_diag_longname();
+        snd.pcm   = 0;
+        snd.mixer = 0;
+        snd.debug1 = st.diag;      //SND_DIAG_*: use_drivers расшифрует на экране
+        snd.debug2 = st.diag_val;
+    }
+    //Драйвер с user_api регистрируется в менеджере и без железа: Ring 3
+    //может открыть "ac97" и спросить AC97_OP_GET_INFO (увидит enabled=0)
+    return 0;
+}
+
+// =====================================================================
 //  Точка входа драйвера
 // =====================================================================
 
@@ -1062,33 +1171,26 @@ void driver_main(struct boot_info *boot)
     memset(&snd, 0, sizeof(snd));
     memset(&descr_api, 0, sizeof(descr_api));
 
-    //Инициализация железа: на этом этапе ядро еще не пришивало рантайм
-    //dma_alloc/yield/printf — только порты. Диагностика копится в st.diag
-    //и расшифровывается use_drivers.c на загрузочном экране; DMA-регион
-    //выделяется лениво на первом prepare (как floppy_ensure_init у block_driver)
-    ac97_hw_init();
+    //Железо здесь не трогаем: driver_main выполняется до пришивки рантайма
+    //ядра (printf/yield/DMA) — детект и вся диагностика переехали в
+    //late_init (как у sb16). DMA-регион выделяется лениво на первом
+    //prepare (как floppy_ensure_init у block_driver)
 
     //snd_driver_t для sound_layer.c
     snd.version  = SND_LAYER_ABI_VERSION;
     strcpy(snd.name, "ac97");
-    strcpy(snd.longname, "Intel ICH AC'97 (bus master PCM, DMA ring)");
+    strcpy(snd.longname, "Intel ICH AC'97 (detect pending)");
     snd.flags    = SND_FEAT_DMA_RING | SND_FEAT_PLAYBACK | SND_FEAT_MIXER;
     snd.priority = 10;
     snd.priv     = &st;
-
-    //Диагностика детекта — в хвостовые debug-поля (как у драйвера мыши)
-    snd.debug1 = st.diag;
-    snd.debug2 = st.diag_val;
-
-    if (st.enabled)
-    {
-        snd.pcm   = &ac97_pcm_ops;
-        snd.mixer = &ac97_mixer_ops;
-    }
-    //Без устройства pcm/mixer остаются NULL: sound_layer откажет такому
-    //драйверу (SND_ERR_BADARG), use_drivers напечатает расшифровку diag
-
     snd.user_api = &ac97_user_api;
+    snd.late_init = ac97_late_init;
+
+    //pcm/mixer остаются NULL до late_init; debug1 = SND_DIAG_NO_HW: если
+    //late_init по какой-то причине не вызовут, драйвер не станет активным
+    //и use_drivers покажет честную причину
+    snd.debug1 = SND_DIAG_NO_HW;
+    snd.debug2 = 0;
 
     descr_api.type = DESCR_SOUND_DRIVER;
     descr_api.struct_ptr = (void *)&snd;
