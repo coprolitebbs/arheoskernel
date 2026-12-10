@@ -25,18 +25,44 @@
 //  PCI device ID. Для нестандартных машин порты можно задать силой через
 //  /config/drivers/ac97.cfg (force_nam/force_nabm, см. ac97_read_config).
 //
-//Особенность реальных ICH4..ICH7 (82801DB/EB/FB/GB — CF-18 = FB): при
-//включенном bus master GLOB_STA.PCR (primary codec ready) может НИКОГДА
-//не встать, хотя кодек жив и отвечает по NAM. FreeBSD snd_ich для этих
-//чипов ставит флаг ICH_IGNORE_PCR и продолжает детект («primary codec
-//not ready!» — штатное сообщение). Наш детект делает то же: если PCI
-//vendor == 8086, отсутствие PCR не фатально — решает проба vendor ID.
-//Порядок cold reset — как в Linux intel8x0/snd_intel8x0_ich_chip_cold_reset:
-//обязательна очистка GLOB_CNT.ACLINK (BIOS может оставить AC-link
-//выключенным — на CF-18 это давало «GLOB_STA=8700000», бит BCS «bit clock
-//stopped», и вечное «codec not ready»). Обе реализации использованы как
-//справочник по поведению железа, код написан с нуля по Intel ICHx datasheet
-//и AC'97 2.x spec.
+//Особенность реальных ICH4..ICH7 (82801DB/EB/FB/GB, 266E ICH6M — CF-18):
+//
+//1) PCI Power Management. Ноутбучный BIOS может оставить аудио-функцию
+//   в D3hot (кейс CF-18): AC-link не тактируется, GLOB_STA.BCS («bit
+//   clock stopped») висит 1, кодек молчит, сколько ни делай cold reset.
+//   Поэтому первым делом через PM capability (cap ID 0x01) ставим D0
+//   (как pci_set_power_state в Linux/FreeBSD перед инициализацией).
+//
+//2) PCR ненадежен. При включенном bus master на ICH4..7 GLOB_STA.PCR
+//   (primary codec ready) может НИКОГДА не встать, хотя кодек жив и
+//   отвечает по NAM. FreeBSD snd_ich для этих чипов ставит флаг
+//   ICH_IGNORE_PCR и продолжает детект («primary codec not ready!» —
+//   штатное сообщение). Наш детект делает то же: если PCI vendor ==
+//   8086 и линк жив (BCS=0), отсутствие PCR не фатально — решает
+//   проба vendor ID.
+//
+//3) BCS — настоящий индикатор «линк мертв». GLOB_STA=0x0870000 на
+//   CF-18 расшифровывается так: биты 20-22 — RO-биты возможностей чипа
+//   (MULTICHAN_CAP/PCM_20BIT, это норма), а BCS (бит 27) — бит-клок
+//   линка остановлен. Если BCS не снялся после всех схем ресета, пробы
+//   кодека бессмысленны — сообщаем NOT_READY сразу.
+//
+//4) Cold reset — три схемы по очереди (первая поднявшая линк
+//   выигрывает): (0) FreeBSD/текущая — линк включен (SHUT очищен),
+//   затем импульс COLD, как в Linux intel8x0; (1) datasheet-стиль —
+//   линк предварительно выключен (SHUT=1), COLD при остановленном
+//   линке, затем линк включается обратно — так заводятся машины, где
+//   BIOS оставил линк выключенным (GLOB_STA=8700000, кейс CF-18);
+//   (2) SHUT-тоггл без сброса кодека (рестарт «лимп-мода»).
+//
+//Справочники по поведению железа: Linux intel8x0, FreeBSD snd_ich,
+//эмуляция QEMU; код написан с нуля по Intel ICHx datasheet и AC'97
+//2.x spec.
+//
+//Диагностика v2: бит 31 в diag_val (на экране загрузки «val=8xxxxxxx»)
+//— маркер нового детекта; старый билд печатал сырой GLOB_STA
+//(«val=8700000»). На живом железе сообщение уходит само: OK-путь
+//печатает longname с vendor ID кодека.
 //
 //Архитектура (см. также drivers/include_drivers/driver_sound_layer.h и
 //userspace/include/ac97_user.h):
@@ -120,6 +146,13 @@
 #define GC_PCM_246_MASK 0x00300000 //маска многоканальности (ICH4+); держим
 #define GS_S0CR         0x100   //primary codec ready (ICH_PCR в Linux,
                                 //ICH_GLOB_STA_PCR в FreeBSD)
+#define GS_S1CR         0x200   //secondary codec ready
+#define GS_S0R1         0x400   //W1C: primary resume
+#define GS_S1R1         0x800   //W1C: secondary resume
+#define GS_RCS          0x8000  //read completion status (W1C): кодек не
+                                //вернул данные в слоты — результат
+                                //чтения недостоверный (как проверяют в
+                                //Linux snd_intel8x0_codec_read)
 #define GS_BCS          0x08000000 //bit clock stopped — диагностика в
                                 //diag_val: 1 в GLOB_STA говорит, что линк
                                 //выключен/не завелся (кейс CF-18)
@@ -148,15 +181,23 @@
 #define PCI_CONFIG_ADDRESS_PORT    0x0CF8
 #define PCI_CONFIG_DATA_PORT       0x0CFC
 #define PCI_CLASS_AUDIO            0x0401   // Multimedia: audio controller
+#define PCI_CFG_STS_CMD            0x04     //dword: CMD (мл. слово) + STATUS (ст. слово)
+#define PCI_CFG_CAP_PTR            0x34     //byte: указатель на список capabilities
+#define PCI_CAP_PM                 0x01     //cap ID: PCI Power Management
+#define PMCSR_STATE_MASK           0x0003   //PMCSR bits 1:0: D0..D3
+#define PMCSR_PME_EN               0x0100   //PMCSR bit 8: PME enable
+#define PMCSR_PME_STS              0x8000   //PMCSR bit 15: PME status (W1C)
 
 #define AC97_DEFAULT_RATE          48000
 #define AC97_MIN_RATE              8000
 #define AC97_MAX_RATE              48000
-//Сколько итераций ждать GS_S0CR после cold reset (одна итерация ~ 1 мкс:
-//io_delay = 8 чтений POST-порта). Реальному кодеку нужно до сотен мс
-//(FreeBSD snd_ich ждет 600 мс один раз; 200000 итераций ~ 0.2-1 с и
-//мгновенно в QEMU, где S0CR встает сразу)
-#define AC97_READY_TRIES           200000
+//Сколько итераций ждать GS_S0CR после каждой схемы cold reset (одна
+//итерация ~ 1 мкс: io_delay = 8 чтений POST-порта). Реальному кодеку
+//нужно до сотен мс на самотест (FreeBSD snd_ich ждет 600 мс один раз;
+//100000 итераций ~ 0.1-0.8 с и мгновенно в QEMU, где S0CR встает сразу).
+//Схем ресета три, суммарно до ~2-3 с на мертвом железе — терпимо на
+//загрузке; на живом PCR встает за первые ~250 мс первой попытки
+#define AC97_READY_TRIES           100000
 
 typedef struct
 {
@@ -276,8 +317,14 @@ static const snd_mixer_ops_t ac97_mixer_ops =
 #define AC97_DIAG_OK              SND_DIAG_OK            //железо найдено
 #define AC97_DIAG_NO_PCI          SND_DIAG_NO_HW         //нет контроллера класса 0x0401
 #define AC97_DIAG_NOT_IO          SND_DIAG_BAD_RESOURCE  //BAR0/BAR1 не IO (diag_val: bar0)
-#define AC97_DIAG_CODEC_NOT_READY SND_DIAG_NOT_READY     //GS_S0CR не встал (diag_val: GLOB_STA)
+#define AC97_DIAG_CODEC_NOT_READY SND_DIAG_NOT_READY     //линк мертв (BCS) или PCR не встал (diag_val: GLOB_STA | маркер v2)
 #define AC97_DIAG_CODEC_PROBE     SND_DIAG_PROBE_FAILED  //проба кодека не прошла (diag_val: ID1)
+
+//Бит 31 в diag_val — маркер диагностики v2 (см. шапку файла): отличает
+//лог нового драйвера от старого билда, печатавшего сырой GLOB_STA
+//(«val=8700000» на CF-18). Само значение никуда не пишется, бит не
+//конфликтует: в GLOB_STA он зарезервирован (читается 0)
+#define AC97_DIAG_V2_MARKER        0x80000000u
 
 // =====================================================================
 //  Портовый ввод-вывод PCI (конфигурация — механизм #1)
@@ -301,6 +348,17 @@ static void pci_write_dword(uint32_t bus, uint32_t dev, uint32_t func,
     outl(PCI_CONFIG_DATA_PORT, value);
 }
 
+//16-битная запись в конфиг-пространство: PMCSR — слово, и запись dword
+//затерла бы соседние байты (за PMCSR идет дата-регистр capability)
+static void pci_write_word(uint32_t bus, uint32_t dev, uint32_t func,
+                           uint8_t offset, uint16_t value)
+{
+    uint32_t addr = 0x80000000u | (bus << 16) | (dev << 11) | (func << 8) |
+                    (offset & 0xFE);
+    outl(PCI_CONFIG_ADDRESS_PORT, addr);
+    outw(PCI_CONFIG_DATA_PORT, value);
+}
+
 // =====================================================================
 //  Мелкие помощники
 // =====================================================================
@@ -316,14 +374,31 @@ static uint16_t codec_read(uint32_t reg)
     //На реальном ICH семафор обязателен и перед ЧТЕНИЕМ NAM: чтение при
     //занятом AC-link возвращает мусор (0/0xFFFF). QEMU CAS игнорирует,
     //поэтому в эмуляторе дефект не проявлялся, а на реальном железе
-    //он превращал vendor ID в "кодека нет"
+    //он превращал vendor ID в "кодека нет". Ждем до ~1 мс (Linux: 100
+    //х 10 мкс); если семафор завис — Linux все равно делает чтение и
+    //сбрасывает семафор чтением регистра 0 ("access to some forbidden
+    //(non existent) ac97 registers will not reset the semaphore ...
+    //iagetword(chip, 0); /* clear semaphore flag */")
+    int cas_busy = 0;
     for (int i = 0; i < 200; i++)
     {
         if ((inb(st.nabm + AC97_CAS) & 1) == 0) break;
+        cas_busy = 1;
         if (st.yield_ptr) st.yield_ptr();
         else io_delay();
     }
-    return inw(st.nam + reg);
+    uint16_t val = inw(st.nam + reg);
+    if (cas_busy) inw(st.nam + AC97_REG_RESET);   //сброс зависшего семафора
+    //RCS: контроллер сообщает, что кодек не вернул данные за отведенные
+    //слоты (таймаут чтения) — результат недостоверный. RCS — W1C: пишем
+    //единицу обратно, чтобы снять, и отдаем вызывающему 0xFFFF (проба
+    //vendor ID его отсчитает как «кодека нет»)
+    if (inl(st.nabm + AC97_GLOB_STA) & GS_RCS)
+    {
+        outl(st.nabm + AC97_GLOB_STA, GS_RCS);
+        val = 0xFFFF;
+    }
+    return val;
 }
 
 //Ждем готовность первичного кодека (GS_S0CR), tries итераций ~1 мкс:
@@ -339,26 +414,53 @@ static int ac97_wait_codec_ready(uint32_t tries)
     return 0;
 }
 
-//Cold reset кодека. ПОРЯДОК ВАЖЕН (по Linux intel8x0
-//snd_intel8x0_ich_chip_cold_reset и FreeBSD snd_ich ich_init):
-//  1) GLOB_CNT: снять GC_CR/GC_WR и ОБЯЗАТЕЛЬНО очистить GC_ACLINK
-//     ("AC-link shut off") и маску каналов — BIOS (в т.ч. на CF-18)
-//     может оставить AC-link выключенным; при выключенном линке кодек
-//     никогда не поднимет ready, сколько ни жди (диагноз ставился по
-//     GLOB_STA=8700000: взведен BCS «bit clock stopped»);
-//  2) короткая пауза, затем GC_CR ~1 мс, отпускание.
-//QEMU сброс игнорирует, реальный ICH — это единственный способ поднять
-//линк после полного powerdown кодека
-static void ac97_cold_reset(void)
+//Cold reset кодека — три схемы, детект пробует их по очереди (первая
+//поднявшая AC-link выигрывает, см. ac97_hw_init):
+//
+//style 0 — FreeBSD snd_ich ich_init / прежняя: линк включен (SHUT
+//  очищен), затем импульс COLD ~1 мс — как в Linux intel8x0. Работает
+//  в QEMU и на большинстве реальных ICH;
+//style 1 — datasheet-стиль: AC-link сначала выключается (SHUT=1), COLD
+//  подается при остановленном линке, затем линк включается обратно.
+//  Так заводятся машины, где BIOS оставил линк выключенным: при
+//  незаведенном линке импульс COLD не рестартует питание кодека
+//  (кейс CF-18, GLOB_STA=8700000);
+//style 2 — SHUT-тоггл без COLD: рестарт линка для кодека, который
+//  жив, но контроллер в «лимп-моде» после BIOS — сброс не нужен,
+//  достаточно заново завести бит-клок.
+//Во всех схемах GC_CR/GC_WR снимаются, маска каналов очищается — BIOS
+//может оставить их в любом состоянии
+static void ac97_cold_reset(int style)
 {
-    uint32_t gc = inl(st.nabm + AC97_GLOB_CNT);
-    gc &= ~(GC_CR | GC_WR | GC_ACLINK | GC_PCM_246_MASK);
-    outl(st.nabm + AC97_GLOB_CNT, gc);            //линк включен, сброс снят
-    for (int i = 0; i < 10; i++) io_delay();      //пауза между фазами
-    outl(st.nabm + AC97_GLOB_CNT, gc | GC_CR);    //cold reset
-    for (int i = 0; i < 1000; i++) io_delay();    //удержание ~1 мс
-    outl(st.nabm + AC97_GLOB_CNT, gc & ~GC_CR);   //отпускаем
-    for (int i = 0; i < 200; i++) io_delay();     //линк заводится
+    uint32_t gc = inl(st.nabm + AC97_GLOB_CNT) & ~(GC_CR | GC_WR | GC_PCM_246_MASK);
+    if (style == 1)
+    {
+        gc |= GC_ACLINK;                           //линк выключен
+        outl(st.nabm + AC97_GLOB_CNT, gc);
+        for (int i = 0; i < 1000; i++) io_delay(); //линк останавливается
+        outl(st.nabm + AC97_GLOB_CNT, gc | GC_CR); //cold reset на мертвом линке
+        for (int i = 0; i < 1000; i++) io_delay(); //удержание ~1 мс
+        gc &= ~GC_ACLINK;                          //линк снова включен
+        outl(st.nabm + AC97_GLOB_CNT, gc);
+    }
+    else if (style == 2)
+    {
+        gc |= GC_ACLINK;                           //линк выключен
+        outl(st.nabm + AC97_GLOB_CNT, gc);
+        for (int i = 0; i < 1000; i++) io_delay();
+        gc &= ~GC_ACLINK;                          //и снова включен: рестарт
+        outl(st.nabm + AC97_GLOB_CNT, gc);
+    }
+    else
+    {
+        gc &= ~GC_ACLINK;                          //линк включен, сброс снят
+        outl(st.nabm + AC97_GLOB_CNT, gc);
+        for (int i = 0; i < 10; i++) io_delay();   //пауза между фазами
+        outl(st.nabm + AC97_GLOB_CNT, gc | GC_CR); //cold reset
+        for (int i = 0; i < 1000; i++) io_delay(); //удержание ~1 мс
+        outl(st.nabm + AC97_GLOB_CNT, gc);         //отпускаем
+    }
+    for (int i = 0; i < 200; i++) io_delay();      //линк заводится
 }
 
 static void codec_write(uint32_t reg, uint16_t val)
@@ -462,6 +564,48 @@ static void ac97_read_config(void)
     st.cfg_api->close(cfg);
 }
 
+//Перевод аудио-функции PCI в D0 через PM capability. Ноутбучный BIOS
+//(в т.ч. CF-18) может оставить контроллер в D3hot: тогда AC-link не
+//тактируется (GLOB_STA.BCS=1) и кодек не отвечает — ни один cold reset
+//не помогает. Linux/FreeBSD перед инициализацией всегда делают
+//pci_set_power_state(D0); у AC97 в QEMU PM capability нет — функция
+//тихо уходит. Из D0 не выходим (переводим только если реально стоял
+//D1..D3 или взведен PME_En)
+static void ac97_pci_power_d0(void)
+{
+    if (!st.pci_bdf) return;                    //force-режим: BDF неизвестен
+    uint32_t bus  = (st.pci_bdf >> 16) & 0xFF;
+    uint32_t dev  = (st.pci_bdf >> 8) & 0xFF;
+    uint32_t func = st.pci_bdf & 0xFF;
+
+    //список capabilities присутствует? (Status.cap_list, бит 4 старшего
+    //слова dword 0x04)
+    if (((pci_read_dword(bus, dev, func, PCI_CFG_STS_CMD) >> 16) & 0x0010) == 0)
+        return;
+
+    uint8_t cap = pci_read_dword(bus, dev, func, PCI_CFG_CAP_PTR) & 0xFF;
+    for (int i = 0; i < 48 && cap; i++)
+    {
+        uint32_t hdr = pci_read_dword(bus, dev, func, cap);
+        if ((hdr & 0xFF) == PCI_CAP_PM)
+        {
+            uint32_t pmcsr = pci_read_dword(bus, dev, func, cap + 4) & 0xFFFF;
+            if ((pmcsr & PMCSR_STATE_MASK) != 0 || (pmcsr & PMCSR_PME_EN))
+            {
+                pmcsr &= ~(uint32_t)PMCSR_STATE_MASK;   //D0
+                pmcsr &= ~(uint32_t)PMCSR_PME_EN;       //PME выключаем
+                pmcsr |= PMCSR_PME_STS;                 //W1C: снять PME-статус
+                pci_write_word(bus, dev, func, cap + 4, (uint16_t)pmcsr);
+                //PCI PM spec: переход в D0 до 10 мкс; даем ~10-80 мс,
+                //за это время поднимаются и контроллер, и питание кодека
+                for (int k = 0; k < 10000; k++) io_delay();
+            }
+            return;
+        }
+        cap = (hdr >> 8) & 0xFF;                //next pointer
+    }
+}
+
 static void ac97_hw_init(void)
 {
     //0. Принудительные порты из конфига (force_nam + force_nabm): PCI-скан
@@ -534,27 +678,43 @@ static void ac97_hw_init(void)
         pci_write_dword(bus, dev, func, PCI_CFG_CMD, cmd);
     }
 
+    //3a. Перевод функции PCI в D0 — до холодного ресета: в D3hot линк
+    //не тактируется вообще (кейс CF-18: BIOS оставил аудио в D3hot,
+    //GLOB_STA=8700000 — BCS висит при любом ресете)
+    ac97_pci_power_d0();
+
     //4. Cold reset + ожидание готовности первичного кодека (GS_S0CR).
-    //Две попытки: некоторые BIOS оставляют AC-link в состоянии, где
-    //первая проба принимается кодеком до инициализации
+    //Три схемы ресета по очереди (см. ac97_cold_reset): линк, поднятый
+    //любой из них, дальше равнозначен
     int ready = 0;
-    for (int attempt = 0; attempt < 2 && !ready; attempt++)
+    int link_dead = 1;
+    for (int attempt = 0; attempt < 3 && !ready; attempt++)
     {
-        ac97_cold_reset();
+        ac97_cold_reset(attempt);
         ready = ac97_wait_codec_ready(AC97_READY_TRIES);
+        link_dead = (inl(st.nabm + AC97_GLOB_STA) & GS_BCS) != 0;
     }
 
     if (!ready)
     {
         st.diag = AC97_DIAG_CODEC_NOT_READY;
-        st.diag_val = inl(st.nabm + AC97_GLOB_STA);
-        //Реальные ICH4/ICH5/ICH6/ICH7 (в т.ч. 8086:266E CF-18) при
-        //включенном bus master могут НИКОГДА не поднять PCR, хотя кодек
-        //жив и отвечает по NAM: FreeBSD snd_ich для 82801DB/EB/FB/GB
-        //ставит флаг ICH_IGNORE_PCR и продолжает детект ("primary codec
-        //not ready!" там — ШТАТНОЕ сообщение). Для Intel-контроллера не
-        //считаем машину мертвой: решает проба vendor ID ниже. Для
-        //не-Intel (SiS/NVIDIA/AMD) PCR надежен — отказываем
+        st.diag_val = inl(st.nabm + AC97_GLOB_STA) | AC97_DIAG_V2_MARKER;
+        if (link_dead)
+        {
+            //Бит-клок не завелся ни одной схемой ресета: кодек физически
+            //не может ответить (нет клока — нет слотов AC-link). Проба
+            //vendor ID бессмысленна — чтения вернут мусор. Причина обычно
+            //вне драйвера: BIOS/EC не подняли питание функции или линка
+            return;
+        }
+        //Линк жив (BCS=0), но PCR молчит: реальные ICH4/ICH5/ICH6/ICH7
+        //(в т.ч. 8086:266E CF-18) при включенном bus master могут НИКОГДА
+        //не поднять PCR, хотя кодек жив и отвечает по NAM — FreeBSD
+        //snd_ich для 82801DB/EB/FB/GB ставит флаг ICH_IGNORE_PCR и
+        //продолжает детект ("primary codec not ready!" там — ШТАТНОЕ
+        //сообщение). Для Intel-контроллера не считаем машину мертвой:
+        //решает проба vendor ID ниже. Для не-Intel (SiS/NVIDIA/AMD) PCR
+        //надежен — отказываем
         if (st.pci_vid != 0x8086) return;
     }
 
@@ -573,18 +733,12 @@ static void ac97_hw_init(void)
         st.vendor_id2 == 0xFFFF || st.vendor_id2 == 0)
     {
         st.enabled = 0;
-        //Ready был, но кодек не ответил — PROBE; не был (Intel-фолбэк) —
-        //NOT_READY с GLOB_STA в diag_val (там видно BCS: линк не завелся)
-        if (ready)
-        {
-            st.diag = AC97_DIAG_CODEC_PROBE;
-            st.diag_val = (st.vendor_id1 << 16) | st.vendor_id2;
-        }
-        else
-        {
-            st.diag = AC97_DIAG_CODEC_NOT_READY;
-            st.diag_val = inl(st.nabm + AC97_GLOB_STA);
-        }
+        //Ready был (или линк жив в режиме IGNORE_PCR), но кодек не
+        //ответил — PROBE. NOT_READY здесь уже не бывает: линк, мертвый
+        //по BCS, отсеян выше (шаг 4) — дубли исключены
+        st.diag = AC97_DIAG_CODEC_PROBE;
+        st.diag_val = (st.vendor_id1 << 16) | st.vendor_id2 |
+                      AC97_DIAG_V2_MARKER;
         return;
     }
 
