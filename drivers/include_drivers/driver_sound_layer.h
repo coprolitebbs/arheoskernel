@@ -222,7 +222,14 @@ typedef struct snd_driver
     //использует USB-стек: pmm + vmm_map_pages_uncached + wbinvd)
     void *(*dma_alloc_ptr)(uint32_t size, uint32_t *phys_out);
     void  (*dma_free_ptr)(void *virt, uint32_t size);
-    void  (*printf_ptr)(const char *fmt, ...);   //kprintf ядра
+    //Отладочный printf драйвера (может быть NULL). ВНИМАНИЕ: ядро его
+    //НЕ пришивает — раньше инжектился kprintf, и детект-сообщения
+    //драйверов рисовались поверх загрузочного экрана. Во время загрузки
+    //драйвер на экран не печатает: причину отказа он выражает diag-кодами
+    //(debug1/debug2) и longname, текст печатает use_drivers.c через
+    //load_screen_add_string(). Поле оставлено для пост-загрузочной
+    //отладки самим драйвером, если тот сам пришьет туда указатель
+    void  (*printf_ptr)(const char *fmt, ...);
 
     //Пользовательский ioctl-интерфейс драйвера (drv_user_api_t из
     //drv_format.h), NULL если драйвер не отдает Ring 3 API. При регистрации

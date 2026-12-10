@@ -45,7 +45,6 @@
 #include "include-kernel/kernel_heap.h"
 #include "include-kernel/isr.h"
 #include "include-kernel/lib.h"
-#include "include-kernel/kconsole.h"
 #include "include-kernel/config.h"
 #include "include-kernel/use_drivers.h"
 #include "include-kernel/drv_user.h"
@@ -90,7 +89,12 @@ static void snd_inject_runtime(snd_driver_t *drv)
     //DMA-память: тот же путь, что и у USB-стека (uncached + wbinvd)
     if (!drv->dma_alloc_ptr) drv->dma_alloc_ptr = kernel_usb_dma_alloc;
     if (!drv->dma_free_ptr)  drv->dma_free_ptr  = kernel_usb_dma_free;
-    if (!drv->printf_ptr)    drv->printf_ptr    = kprintf;
+    //printf драйверу НЕ пришиваем: раньше тут был kprintf, и любые
+    //печатания драйвера при детекте рисовались прямо поверх загрузочного
+    //экрана в углу. Драйвер сообщает результат SND_DIAG_*-кодами
+    //(debug1/debug2) и longname — их на экран выводит use_drivers.c
+    //через load_screen_add_string(). Поле printf_ptr остается в ABI
+    //для отладочного вывода самих драйверов (может остаться NULL)
     //Универсальное конфигурирование: /config/drivers/<имя>.cfg
     if (!drv->cfg_api)       drv->cfg_api       = &kernel_cfg_api;
 }

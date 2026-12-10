@@ -17,11 +17,14 @@
 
 //beep.c — проверка звука: карточка AC97 + воспроизведение через uaudio.
 //
+//Вывод — обычный printf в консоль (STDOUT), а не u_printf: u_printf
+//рисует поверх графики по координатам и портит экран консоли Сехмет.
+//
 //Этап 1 (карточка): drv_open("ac97") + приватный AC97_OP_GET_INFO — тест
 //AC97-интерфейса и карточка кодека (ID, VRA). На машине с ICH-контроллером
 //(CF-18, QEMU с -device AC97) драйвер ответит enabled=1; на машине без
 //контроллера — enabled=0, это штатный ответ, а не ошибка: причину отказа
-//детекта смотри в логе загрузки (строки "SND ac97: ...").
+//детекта смотри в логе загрузки (строки "SND ac97.drv: ...").
 //
 //Этап 2 (воспроизведение): общая библиотека uaudio подключается к активному
 //звуковому драйверу (алиас "sound"; сама перебирает кандидатов и пропускает
@@ -68,7 +71,7 @@ int main(int argc, char *argv[])
 
     //Этап 1: карточка AC97 через приватный ioctl (тест AC97-интерфейса).
     //Драйвер открывается даже без железа — это нормально, спрашиваем карточку
-    u_printf(16, 200, 0x00FFFF00, "beep: opening driver '%s'...", AC97_DRV_NAME);
+    printf("beep: opening driver '%s'...\n", AC97_DRV_NAME);
     int h = drv_open(AC97_DRV_NAME);
     if (h >= 0)
     {
@@ -76,22 +79,20 @@ int main(int argc, char *argv[])
         if (drv_ioctl(h, AC97_OP_GET_INFO, &info, sizeof(info)) == 0)
         {
             if (info.enabled)
-                u_printf(16, 232, 0x00FFFF00,
-                         "beep: codec %x:%x vra=%d rate=%d (ac97)",
-                         info.vendor_id1, info.vendor_id2, info.vra, info.rate);
+                printf("beep: codec %x:%x vra=%d rate=%d (ac97)\n",
+                       info.vendor_id1, info.vendor_id2, info.vra, info.rate);
             else
-                u_printf(16, 232, 0x00FF8080,
-                         "beep: ac97 has no controller (see boot log 'SND ac97: ...')");
+                printf("beep: ac97 has no controller (see boot log 'SND ac97.drv: ...')\n");
         }
         else
         {
-            u_printf(16, 232, 0x00FF8080, "beep: ac97 GET_INFO failed");
+            printf("beep: ac97 GET_INFO failed\n");
         }
         drv_close(h);
     }
     else
     {
-        u_printf(16, 232, 0x00FF8080, "beep: drv_open(ac97) failed: %d", h);
+        printf("beep: drv_open(ac97) failed: %d\n", h);
     }
 
     //Этап 2: воспроизведение через uaudio — подключаемся к активному
@@ -101,8 +102,7 @@ int main(int argc, char *argv[])
     int rc = audio_init();
     if (rc != 0)
     {
-        u_printf(16, 264, 0x00FF4040,
-                 "beep: no usable audio driver (rc=%d)", rc);
+        printf("beep: no usable audio driver (rc=%d)\n", rc);
         return 1;
     }
 
@@ -110,7 +110,7 @@ int main(int argc, char *argv[])
     audio_volume(SND_MIX_CH_MASTER, 90, 90);
     if (audio_configure(48000, 2, SND_FMT_S16_LE) != 0)
     {
-        u_printf(16, 264, 0x00FF4040, "beep: audio_configure failed");
+        printf("beep: audio_configure failed\n");
         audio_shutdown();
         return 1;
     }
@@ -122,9 +122,8 @@ int main(int argc, char *argv[])
     //DMA двигается буферами, хвост короче буфера не сыграет
     uint32_t total = (rate * 2 * 2 * BEEP_SECONDS / bufb) * bufb;
 
-    u_printf(16, 264, 0x00FFFF00,
-             "beep: playing %d Hz triangle, %d s (ring=%d buf=%d)",
-             BEEP_FREQ_HZ, BEEP_SECONDS, ctl->ring_bytes, bufb);
+    printf("beep: playing %d Hz triangle, %d s (ring=%d buf=%d)\n",
+           BEEP_FREQ_HZ, BEEP_SECONDS, ctl->ring_bytes, bufb);
 
     //Генерация в bounce-буфер; audio_play сам ждет места в кольце
     //(audio_wait внутри) и коммитит по кольцу с любыми границами
@@ -148,8 +147,7 @@ int main(int argc, char *argv[])
         beep_frame((int16_t *)chunk, n / 4, step, &phase);
         if (audio_play(chunk, n) != 0)
         {
-            u_printf(16, 296, 0x00FF4040,
-                     "beep: audio_play failed at %d", done);
+            printf("beep: audio_play failed at %d\n", done);
             audio_stop();
             audio_shutdown();
             return 1;
@@ -161,7 +159,7 @@ int main(int argc, char *argv[])
         {
             if (audio_start() != 0)
             {
-                u_printf(16, 296, 0x00FF4040, "beep: audio_start failed");
+                printf("beep: audio_start failed\n");
                 audio_shutdown();
                 return 1;
             }
@@ -170,19 +168,17 @@ int main(int argc, char *argv[])
 
         if (ctl->hw_pos >= next_report)
         {
-            u_printf(16, 296, 0x00FFFF00,
-                     "beep: played %d%% (underruns=%d) ",
-                     (int)(ctl->hw_pos * 100 / total), ctl->underruns);
+            //%% не поддерживается userspace-printf'ом — пишем "pct"
+            printf("beep: played %d pct (underruns=%d)\n",
+                   (int)(ctl->hw_pos * 100 / total), ctl->underruns);
             next_report += rate * 2 * 2;
         }
     }
 
     if (audio_drain() != 0)
-        u_printf(16, 296, 0x00FF8080,
-                 "beep: drain interrupted (underruns=%d)", ctl->underruns);
+        printf("beep: drain interrupted (underruns=%d)\n", ctl->underruns);
     audio_stop();
-    u_printf(16, 328, 0x0000FF00,
-             "beep: done. underruns=%d overruns=%d", ctl->underruns, ctl->overruns);
+    printf("beep: done. underruns=%d overruns=%d\n", ctl->underruns, ctl->overruns);
 
     audio_shutdown();
     return 0;

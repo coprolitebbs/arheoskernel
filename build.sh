@@ -609,6 +609,7 @@ e2cp userspace/filesystem/config/locales/en.cfg tmp_ext2.img:/config/locales/en.
 e2cp userspace/filesystem/config/locales/ru.cfg tmp_ext2.img:/config/locales/ru.cfg
 e2mkdir tmp_ext2.img:/config/drivers
 e2cp userspace/filesystem/config/drivers/sb16.cfg tmp_ext2.img:/config/drivers/sb16.cfg
+e2cp userspace/filesystem/config/drivers/ac97.cfg tmp_ext2.img:/config/drivers/ac97.cfg
 
 
 # ---- Запись загрузчиков в HDD ----

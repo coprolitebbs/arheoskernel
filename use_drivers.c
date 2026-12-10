@@ -329,6 +329,45 @@ void drivers_init(void)
 }
 
 
+//Единая расшифровка SND_DIAG_* для загрузочного экрана (коды — из
+//driver_sound_layer.h, заполнение — в driver_main/late_init звукового
+//драйвера, по образцу MPST_* драйвера мыши). Драйверы на экран НЕ печатают:
+//причину отказа они выражают diag-кодами (debug1/debug2) и longname, весь
+//вывод экрана загрузки ведет ядро — через load_screen_add_string().
+//Отсутствие одного из звуковых драйверов (ac97 без sb16 и наоборот) —
+//штатная ситуация, загрузка не прерывается
+static void snd_report_detect(const char *drv_name, const snd_driver_t *sdrv)
+{
+    if (!sdrv)
+    {
+        load_screen_add_string("Sound Driver load error");
+        return;
+    }
+    switch (sdrv->debug1)
+    {
+    case SND_DIAG_NO_HW:
+        load_screen_add_string("SND %s: audio hardware not found (addr=%x)",
+                               drv_name, sdrv->debug2);
+        break;
+    case SND_DIAG_BAD_RESOURCE:
+        load_screen_add_string("SND %s: bad IO resource (val=%x)",
+                               drv_name, sdrv->debug2);
+        break;
+    case SND_DIAG_NOT_READY:
+        load_screen_add_string("SND %s: hardware not ready (val=%x)",
+                               drv_name, sdrv->debug2);
+        break;
+    case SND_DIAG_PROBE_FAILED:
+        load_screen_add_string("SND %s: hardware probe failed (val=%x)",
+                               drv_name, sdrv->debug2);
+        break;
+    default:
+        load_screen_add_string("SND %s: detect failed (diag=%d val=%x)",
+                               drv_name, (int)sdrv->debug1, sdrv->debug2);
+        break;
+    }
+}
+
 int load_additional_drivers(cfg_file_t *cfg)
 {
     int res = DRV_STATUS_OK;
@@ -467,90 +506,46 @@ int load_additional_drivers(cfg_file_t *cfg)
                 if (!sdrv || (!sdrv->pcm && !sdrv->mixer && !sdrv->user_api))
                 {
                     res = DRV_STATUS_LOAD_ERROR;
-                    //Расшифровка diag-кодов детекта (snd_driver_t->debug1 =
-                    //SND_DIAG_* из driver_sound_layer.h;
-                    //заполнение в driver_main/late_init по образцу MPST_* драйвера мыши).
-                    //Если звуковых драйверов больше одного,, загрузка не прерывается.
-                    //(ac97 + sb16) отсутствие одного из них — штатная
-                    //ситуация, его просто нет на этой машине
-                    if (sdrv)
-                    {
-                        switch (sdrv->debug1)
-                        {
-                        case SND_DIAG_NO_HW:
-                            load_screen_add_string("SND %s: audio hardware not found (addr=%x)",
-                                                   drv_name, sdrv->debug2);
-                            break;
-                        case SND_DIAG_BAD_RESOURCE:
-                            load_screen_add_string("SND %s: bad IO resource (val=%x)",
-                                                   drv_name, sdrv->debug2);
-                            break;
-                        case SND_DIAG_NOT_READY:
-                            load_screen_add_string("SND %s: hardware not ready (val=%x)",
-                                                   drv_name, sdrv->debug2);
-                            break;
-                        case SND_DIAG_PROBE_FAILED:
-                            load_screen_add_string("SND %s: hardware probe failed (val=%x)",
-                                                   drv_name, sdrv->debug2);
-                            break;
-                        default:
-                            load_screen_add_string("Sound Driver load error");
-                            break;
-                        }
-                        for(;;);
-                    }
-                    else
-                    {
-                        load_screen_add_string("Sound Driver load error");
-                    }
+                    //Кривой модуль (ни ядровых pcm/mixer, ни Ring 3 API):
+                    //расшифровываем diag — и продолжаем загрузку остальных
+                    snd_report_detect(drv_name, sdrv);
                     com_puts("[SND] ");
                     com_puts(drv_name);
                     com_puts(" detect failed\n");
-                    for(;;);
                 }
                 else
                 {
                     int snd_reg = sound_layer_register_driver(sdrv);
+                    if (snd_reg != SND_OK)
+                    {
+                        res = DRV_STATUS_LOAD_ERROR;
+                        load_screen_add_string("SND %s: registration failed (res=%d)",
+                                               drv_name, snd_reg);
+                        com_puts("[SND] ");
+                        com_puts(drv_name);
+                        com_puts(" registration failed\n");
+                    }
                     //Живой драйвер (debug1 == SND_DIAG_OK) показывает найденное
-                    //железо ("Intel ICH AC'97 codec 8384:7650 ..."). Драйвер,
-                    //зарегистрированный без железа (user_api без pcm/mixer,
-                    //ненулевой debug1) — ПРИЧИНУ, почему алиас "sound" не его.
-                    //Печатать longname безусловно было нельзя: у драйвера со
-                    //статическим longname такая строка неотличима от
-                    //"железо найдено" и вводит в заблуждение при чтении лога
-                    if (sdrv->debug1 == SND_DIAG_OK)
+                    //железо ("Intel ICH AC'97 codec 8384:7650 (DMA ring)").
+                    //Драйвер, зарегистрированный без железа (user_api без
+                    //pcm/mixer, ненулевой debug1) — ПРИЧИНУ, почему алиас
+                    //"sound" не его. Печатать longname безусловно было нельзя:
+                    //у драйвера со статическим longname такая строка
+                    //неотличима от "железо найдено"
+                    else if (sdrv->debug1 == SND_DIAG_OK)
                     {
                         load_screen_add_string("SND: %s -> %s", drv_name, sdrv->longname);
+                        com_puts("[SND] registered res=");
+                        com_puthex(snd_reg);
+                        com_puts("\n");
                     }
                     else
                     {
-                        switch (sdrv->debug1)
-                        {
-                        case SND_DIAG_NO_HW:
-                            load_screen_add_string("SND %s: audio hardware not found (addr=%x)",
-                                                   drv_name, sdrv->debug2);
-                            break;
-                        case SND_DIAG_BAD_RESOURCE:
-                            load_screen_add_string("SND %s: bad IO resource (val=%x)",
-                                                   drv_name, sdrv->debug2);
-                            break;
-                        case SND_DIAG_NOT_READY:
-                            load_screen_add_string("SND %s: hardware not ready (val=%x)",
-                                                   drv_name, sdrv->debug2);
-                            break;
-                        case SND_DIAG_PROBE_FAILED:
-                            load_screen_add_string("SND %s: hardware probe failed (val=%x)",
-                                                   drv_name, sdrv->debug2);
-                            break;
-                        default:
-                            load_screen_add_string("SND %s: detect failed (diag=%d val=%x)",
-                                                   drv_name, (int)sdrv->debug1, sdrv->debug2);
-                            break;
-                        }
+                        snd_report_detect(drv_name, sdrv);
+                        com_puts("[SND] ");
+                        com_puts(drv_name);
+                        com_puts(" detect failed\n");
                     }
-                    com_puts("[SND] registered res=");
-                    com_puthex(snd_reg);
-                    com_puts(")\n");
                 }
                 break;
             }
@@ -627,13 +622,14 @@ int load_additional_drivers(cfg_file_t *cfg)
 
 
             default:
-                kprintf("Driver %s skipped (type %d not supported yet)\n", drv_name, fb_descr->type);
+                load_screen_add_string("Driver %s skipped (type %d not supported yet)",
+                                       drv_name, fb_descr->type);
                 break;
             }
         }
         else
         {
-            kprintf("Driver %s not found\n",full_drv_path);
+            load_screen_add_string("Driver %s not found", full_drv_path);
         }
 
     }
