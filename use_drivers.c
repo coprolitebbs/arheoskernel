@@ -497,6 +497,7 @@ int load_additional_drivers(cfg_file_t *cfg)
                             load_screen_add_string("Sound Driver load error");
                             break;
                         }
+                        for(;;);
                     }
                     else
                     {

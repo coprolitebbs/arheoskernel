@@ -1,0 +1,43 @@
+# ========================================================================
+# Конфигурация Bochs USB Edition для загрузки с USB (EHCI, High-Speed)
+# ========================================================================
+
+# --- Память и CPU ---
+megs: 1536
+#cpu: model=core2_penryn_t9600, count=1, ips=50000000, reset_on_triple_fault=0
+cpu: count=1, ips=60000000, model=p3_katmai
+
+# --- BIOS и VGA ROM ---
+# Путь $BXSHARE обычно указывает на папку с BIOS, но может потребоваться
+# указать абсолютный путь, например: /usr/local/share/bochs/BIOS-bochs-latest
+romimage: file=/Users/rhein/nasm/bochs/Bochs-USB-Edition/bochs/bios/SeaBIOS/bios.bin-1.16.0
+vgaromimage: file=/Users/rhein/nasm/bochs/Bochs-USB-Edition/bochs/bios/VGABIOS-lgpl-latest.bin
+
+# --- Дисплей ---
+display_library: sdl2
+vga: extension=vbe, update_freq=5, ddc=disabled
+# Для macOS можно попробовать: display_library: cocoa
+
+# --- USB EHCI (High-Speed) с UHCI companion ---
+# Включаем EHCI и указываем, что с ним будет работать UHCI companion.
+# На порт 1 вешаем USB-диск с высокой скоростью (speed:high).
+usb_ehci: enabled=1, companion=uhci
+usb_uhci: enabled=1
+
+# Подключаем ваш образ ОС как USB-накопитель на порт 1 EHCI.
+# proto:bbb — Bulk-Only Transport (BOT), стандартный для большинства флешек.
+# Если ваша ОС использует UAS, можно попробовать proto:uasp.
+#usb_ehci: port1=disk, options1="speed:high, path:/Users/rhein/nasm/Geode project/output/hdd_ext2.img, proto:bbb"
+#usb_uhci: enabled=1, port1=disk, options1="path:/Users/rhein/nasm/Geode project/output/hdd_ext2.img"
+usb_ehci: enabled=1, companion=uhci, port1=disk, options1="path:/Users/rhein/nasm/Geode project/output/hdd_ext2.img, speed:high"
+
+# --- Загрузка ---
+# Указываем Bochs загружаться с USB-устройства.
+# Это работает благодаря новому BIOS i440fx из Bochs USB Edition.
+boot: usb
+
+# --- Прочее ---
+# Отключаем заставку и меню для более быстрой загрузки
+# (можно раскомментировать, если нужно)
+# config_interface: textconfig
+# display_library: sdl2
