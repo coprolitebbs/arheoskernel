@@ -46,6 +46,12 @@
 //   (MULTICHAN_CAP/PCM_20BIT, это норма), а BCS (бит 27) — бит-клок
 //   линка остановлен. Если BCS не снялся после всех схем ресета, пробы
 //   кодека бессмысленны — сообщаем NOT_READY сразу.
+//   ВАЖНО (v3): BCS=1 — это и симптом «кодек оставлен в cold reset»:
+//   BCLK генерирует сам кодек, удерживаемый в ресете (GLOB_CNT.COLD=0)
+//   кодек клок не выдает. Прежние схемы ресета в ac97_cold_reset
+//   ошибочно заканчивались COLD=0 (полярность бита инвертировали) —
+//   отсюда стойкие «val=8700000» (старый билд) и «val=88700000» (v2).
+//   См. также комментарий над ac97_cold_reset.
 //
 //4) Cold reset — три схемы по очереди (первая поднявшая линк
 //   выигрывает): (0) FreeBSD/текущая — линк включен (SHUT очищен),
@@ -417,48 +423,57 @@ static int ac97_wait_codec_ready(uint32_t tries)
 //Cold reset кодека — три схемы, детект пробует их по очереди (первая
 //поднявшая AC-link выигрывает, см. ac97_hw_init):
 //
-//style 0 — FreeBSD snd_ich ich_init / прежняя: линк включен (SHUT
-//  очищен), затем импульс COLD ~1 мс — как в Linux intel8x0. Работает
-//  в QEMU и на большинстве реальных ICH;
-//style 1 — datasheet-стиль: AC-link сначала выключается (SHUT=1), COLD
-//  подается при остановленном линке, затем линк включается обратно.
-//  Так заводятся машины, где BIOS оставил линк выключенным: при
-//  незаведенном линке импульс COLD не рестартует питание кодека
-//  (кейс CF-18, GLOB_STA=8700000);
-//style 2 — SHUT-тоггл без COLD: рестарт линка для кодека, который
-//  жив, но контроллер в «лимп-моде» после BIOS — сброс не нужен,
-//  достаточно заново завести бит-клок.
-//Во всех схемах GC_CR/GC_WR снимаются, маска каналов очищается — BIOS
-//может оставить их в любом состоянии
+//Полярность GC_CR (GLOB_CNT.1, «AC'97 cold reset»): 0 = кодек
+//УДЕРЖИВАЕТСЯ в ресете, 1 = отпущен и работает. Эталон: Linux
+//intel8x0 (assert: write ~ICH_AC97COLD, udelay(10), release: write
+//ICH_AC97COLD) и FreeBSD snd_ich ich_init (просто пишет COLD=1 и
+//ждет PCR 600 мс). Все схемы ОБЯЗАНЫ заканчиваться COLD=1: если в
+//конце оставить 0, кодек так и останется в ресете — а BCLK (12.288
+//МГц) в AC'97 генерирует сам кодек, значит клок стоит: BCS=1, PCR=0,
+//в GLOB_STA остаются только RO-биты caps — в точности картинка
+//CF-18 «val=88700000». QEMU этот дефект маскировал: там glob_sta
+//всегда OR-ится с S0CR, а ресет-семантика GLOB_CNT не моделируется
+//
+//style 0 — Linux intel8x0 snd_intel8x0_ich_chip_cold_reset: линк
+//  включен (SHUT очищен), импульс COLD >= 10 мкс (datasheet-минимум;
+//  прежняя версия держала ~1 мс, но ошибочно снова выключала COLD в
+//  конце), затем отпускание. Работает в QEMU и на большинстве
+//  реальных ICH;
+//style 1 — datasheet-стиль: AC-link сначала выключается (SHUT=1),
+//  кодек отпускается при остановленном линке, затем линк включается
+//  обратно. Так заводятся машины, где BIOS оставил линк выключенным;
+//style 2 — SHUT-тоггл: рестарт линка для кодека, который жив, но
+//  контроллер в «лимп-моде» после BIOS.
+//Во всех схемах GC_CR/GC_WR снимаются в начале, маска каналов
+//очищается — BIOS может оставить их в любом состоянии
 static void ac97_cold_reset(int style)
 {
     uint32_t gc = inl(st.nabm + AC97_GLOB_CNT) & ~(GC_CR | GC_WR | GC_PCM_246_MASK);
     if (style == 1)
     {
-        gc |= GC_ACLINK;                           //линк выключен
+        gc |= GC_ACLINK;                           //линк выключен (COLD=0)
         outl(st.nabm + AC97_GLOB_CNT, gc);
         for (int i = 0; i < 1000; i++) io_delay(); //линк останавливается
-        outl(st.nabm + AC97_GLOB_CNT, gc | GC_CR); //cold reset на мертвом линке
-        for (int i = 0; i < 1000; i++) io_delay(); //удержание ~1 мс
+        outl(st.nabm + AC97_GLOB_CNT, gc | GC_CR); //отпускаем кодек при мертвом линке
+        for (int i = 0; i < 1000; i++) io_delay();
         gc &= ~GC_ACLINK;                          //линк снова включен
-        outl(st.nabm + AC97_GLOB_CNT, gc);
+        outl(st.nabm + AC97_GLOB_CNT, gc | GC_CR); //и кодек отпущен (COLD=1!)
     }
     else if (style == 2)
     {
-        gc |= GC_ACLINK;                           //линк выключен
+        gc |= GC_ACLINK;                           //линк выключен (COLD=0)
         outl(st.nabm + AC97_GLOB_CNT, gc);
         for (int i = 0; i < 1000; i++) io_delay();
-        gc &= ~GC_ACLINK;                          //и снова включен: рестарт
-        outl(st.nabm + AC97_GLOB_CNT, gc);
+        gc &= ~GC_ACLINK;                          //линк снова включен
+        outl(st.nabm + AC97_GLOB_CNT, gc | GC_CR); //рестарт + кодек отпущен (COLD=1!)
     }
     else
     {
-        gc &= ~GC_ACLINK;                          //линк включен, сброс снят
-        outl(st.nabm + AC97_GLOB_CNT, gc);
-        for (int i = 0; i < 10; i++) io_delay();   //пауза между фазами
-        outl(st.nabm + AC97_GLOB_CNT, gc | GC_CR); //cold reset
-        for (int i = 0; i < 1000; i++) io_delay(); //удержание ~1 мс
-        outl(st.nabm + AC97_GLOB_CNT, gc);         //отпускаем
+        gc &= ~GC_ACLINK;                          //линк включен
+        outl(st.nabm + AC97_GLOB_CNT, gc);         //COLD=0: импульс ресета начат
+        for (int i = 0; i < 10; i++) io_delay();   //импульс >= 10 мкс (datasheet)
+        outl(st.nabm + AC97_GLOB_CNT, gc | GC_CR); //COLD=1: отпускаем — тут кодек грузится
+        for (int i = 0; i < 1000; i++) io_delay(); //даем начать самотест, не трогая GLOB_CNT
     }
     for (int i = 0; i < 200; i++) io_delay();      //линк заводится
 }

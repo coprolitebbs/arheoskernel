@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+* Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -34,11 +34,6 @@
 #include "include-kernel/kload_screen.h"
 
 //Флаг IRQ12 (PS/2 мышь / AUX). Ставится при каждом принятом байте мыши.
-//Раньше опрос был полностью poll-овым (драйвер мыши читал 0x60 напрямую)
-//и глотал скан-коды клавиатуры, попавшие в буфер между опросами — терялись
-//нажатия. Теперь порт принадлежит ядру: обработчики IRQ1/IRQ12 раскладывают
-//байты сами, AUX-байты копятся в кольце ниже и отдаются драйверу мыши через
-//kernel_mouse_read_byte. Флаг остался для диагностики и совместимости
 volatile uint8_t mouse_irq_fired = 0;
 
 volatile uint8_t floppy_irq_fired = 0;
@@ -48,7 +43,7 @@ volatile uint8_t init_kernel_schedule_lock = 0;
 volatile uint8_t kernel_panic_active = 0;
 volatile uint8_t stdin_cancel_flag = 0;
 
-//Внешние символы из isr.asm (обработчики)
+//Внешние обработчики прерываний
 extern void isr0(void);
 extern void isr1(void);
 extern void isr2(void);
@@ -100,6 +95,11 @@ extern void irq14(void);
 extern void irq15(void);
 
 extern void syscall_handler_asm(void); //int 0x80
+
+static volatile uint8_t  mouse_rx[MOUSE_RX_SIZE];
+static volatile uint32_t mouse_rx_head = 0;     //пишет только ISR
+static volatile uint32_t mouse_rx_tail = 0;     //пишет только читатель (драйвер)
+static volatile uint32_t mouse_rx_dropped = 0;  //потери при переполнении кольца
 
 //Вспомогательная функция для заполнения IDT
 static void idt_set_gate(uint8_t num, uint32_t base, uint16_t sel, uint8_t flags)
@@ -269,12 +269,18 @@ void isr_pagefault(struct regs *r)
 
     //Дублируем поля паники в COM
     com_puts("[KERNEL] PAGE FAULT! Halted.\n");
-    com_puts("  CR2=");    com_puthex(cr2);
-    com_puts(" ERR=");     com_puthex(r->err_code);
-    com_puts(" EIP=");     com_puthex(r->eip);
-    com_puts(" CS=");      com_puthex(r->cs);
-    com_puts(" CR3=");     com_puthex(cr3);
-    com_puts(" TaskCR3="); com_puthex(current_task ? current_task->page_dir_phys : 0);
+    com_puts("  CR2=");
+    com_puthex(cr2);
+    com_puts(" ERR=");
+    com_puthex(r->err_code);
+    com_puts(" EIP=");
+    com_puthex(r->eip);
+    com_puts(" CS=");
+    com_puthex(r->cs);
+    com_puts(" CR3=");
+    com_puthex(cr3);
+    com_puts(" TaskCR3=");
+    com_puthex(current_task ? current_task->page_dir_phys : 0);
     com_puts("\n");
     for(;;)
     {
@@ -284,23 +290,8 @@ void isr_pagefault(struct regs *r)
 
 
 
-
-//Кольцо AUX-байтов мыши. Контроллер i8042 выдает байты мыши и клавиатуры
-//через один порт 0x60, различие — только бит AUX (bit5) в статусе (0x64),
-//поэтому порт принадлежит ядру, а не драйверу мыши.
-//Писатель сюда — обработчики IRQ1/IRQ12 (вложений нет: стаб не включает IF),
-//читатель — обработчик драйвера мыши через kernel_mouse_read_byte.
-//Классический SPSC-кольцевой буфер, head/tail — свободно бегущие индексы без .wrap-веток
-#define MOUSE_RX_SIZE 128   //степень двойки
-#define MOUSE_RX_MASK (MOUSE_RX_SIZE - 1)
-
-static volatile uint8_t  mouse_rx[MOUSE_RX_SIZE];
-static volatile uint32_t mouse_rx_head = 0;     //пишет только ISR
-static volatile uint32_t mouse_rx_tail = 0;     //пишет только читатель (драйвер)
-static volatile uint32_t mouse_rx_dropped = 0;  //потери при переполнении кольца
-
 //Забрать один AUX-байт из кольца. 0 — байт в *out, -1 — кольцо пусто.
-//Вызывается из poll драйвера мыши (контекст задач и системных вызовов)
+//Вызывается опросом из драйвера мыши
 int kernel_mouse_read_byte(uint8_t *out)
 {
     if (!out) return -1;
@@ -315,12 +306,12 @@ int kernel_mouse_read_byte(uint8_t *out)
 //AUX — в кольцо мыши, клавиатурный — хоткеям и драйверу клавиатуры
 static void i8042_dispatch_byte(uint8_t st, uint8_t b)
 {
-    if (st & 0x20)                     //bit5 статуса = AUX: байт от мыши
+    if (st & 0x20)                     //bit5 статуса = AUX - байт от мыши
     {
         uint32_t h = mouse_rx_head;
         if ((uint32_t)(h - mouse_rx_tail) >= MOUSE_RX_SIZE)
         {
-            //Кольцо переполнено (драйвер давно не звал свой обработчик) — байт теряем
+            //Кольцо переполнено, байт теряем
             //Граница пакета развалится, драйвер пересинхронизируется по bit3
             mouse_rx_dropped++;
             return;
@@ -342,18 +333,9 @@ static void i8042_dispatch_byte(uint8_t st, uint8_t b)
 }
 
 //Вычитать и разложить все байты, успевшие попасть в выходной буфер.
-//Общий тракт для IRQ1 и IRQ12: каждый обработчик забирает все, что есть,
-//и раскладывает по биту AUX — мышиные байты не теряются в обработчике
-//клавиатуры и наоборот. Ограничение итераций, поскольку вызывается из ISR
-//АТОМАРНОСТЬ: drain зовется не только из ISR (IF=0), но и из контекста
-//системных вызовов — poll драйвера мыши (SYS_MOUSE_GET/POLL) идет через
-//трэп-гейт int 0x80 с разрешенными прерываниями. Без cli пара "прочитал
-//статус — прочитал 0x60" гонится с IRQ1/IRQ12: их обработчик успевает
-//вычитать байт первым, мы делаем inb(0x60) по пустому буферу и раскладываем
-//мусорный байт по чужому флагу AUX — в кольцо клавиатуры летели фантомные
-//"нажатия" (u_kbhit() срабатывал мгновенно), в кольцо мыши — битые пакеты.
-//Поэтому каждая итерация держит cli до dispatch и восстанавливает IF
-//только если он был включен на входе (в ISR сохранится IF=0).
+//Здесь общий тракт для IRQ1 и IRQ12 - клавы и мыши:
+//каждый обработчик забирает все, что есть, и раскладывает по биту AUX —
+//мышиные байты не теряются в обработчике клавиатуры и наоборот
 void kernel_i8042_drain(void)
 {
     int guard = 16;
@@ -448,7 +430,8 @@ void isr_handler(struct regs *r)
         return;// r;
     }
 
-    if (r->int_no == 44){
+    if (r->int_no == 44)
+    {
         irq44_handler(r); //IRQ12: PS/2 мышь — флаг mouse_irq_fired + EOI
         return;
     }
@@ -477,10 +460,6 @@ void isr_handler(struct regs *r)
                 }
 
                 //Таймерный опрос драйверов (drv_user_api_t->timer_poll).
-                //Контракт: короткий неблокирующий код в контексте IRQ0,
-                //никакого yield()/schedule() внутри. Держатели
-                //kernel_schedule_lock (FDC-транспорты, спавн) опрос не
-                //получают — как и рисование курсора выше
                 drv_timer_poll();
             }
 
@@ -523,10 +502,6 @@ void pit_init(void)
 
 void sys_yield(void)
 {
-    //Во время паники квант не отдаем - обработчик фолта рисует окно через слой,
-    //и переключение задачи бросило бы его недорисованным, а возврат в задачу по старому esp
-    //сыграл бы фолтящую инструкцию заново
-    //Ждущие циклы драйверов в этом контексте просто крутят спин
     if (kernel_panic_active) return;
     schedule(NULL);
 }

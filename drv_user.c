@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -82,11 +82,9 @@ static drv_mmap_t  drv_mmaps[DRV_MMAP_MAX];
 static uint32_t    drv_mmap_next_va = USER_MMAP_VA_BASE;
 static uint8_t     drv_user_ready = 0;
 
-// ------------------------------------------------------------------
 // Проверка пользовательского указателя:
 //должен лежать в диапазоне адресного пространства задач (код ELF 0x48000000, куча 0x50000000,
 // стек ниже 0x80000000). NULL/size==0 — валидная пара "нет аргумента".
-// ------------------------------------------------------------------
 static int drv_user_ptr_ok(uint32_t ptr, uint32_t size)
 {
     if (ptr == 0) return (size == 0);
@@ -109,9 +107,8 @@ int drv_user_count(void)
     return (int)drv_registry_count;
 }
 
-// ------------------------------------------------------------------
+
 // Регистрация драйвера
-// ------------------------------------------------------------------
 int drv_user_register(const char *name, uint8_t type,
                       const drv_user_api_t *user_api)
 {
@@ -154,10 +151,9 @@ void drv_user_unregister(const char *name)
     }
 }
 
-// ------------------------------------------------------------------
+
 // Системный вызов SYS_DRV_OPEN: ebx = const char *name (Ring 3)
 // -> eax = хэндл (>= 0) или DRV_ERR_*
-// ------------------------------------------------------------------
 void systemcall_drv_open(struct regs *r)
 {
     const char *uname = (const char *)r->ebx;
@@ -200,9 +196,7 @@ void systemcall_drv_open(struct regs *r)
     r->eax = (uint32_t)DRV_ERR_NOTFOUND;
 }
 
-// ------------------------------------------------------------------
 // Системный вызов SYS_DRV_CLOSE: ebx = handle
-// ------------------------------------------------------------------
 void systemcall_drv_close(struct regs *r)
 {
     int h = (int)r->ebx;
@@ -216,11 +210,9 @@ void systemcall_drv_close(struct regs *r)
     r->eax = 0;
 }
 
-// ------------------------------------------------------------------
 // Системный вызов SYS_DRV_IOCTL:
 //   ebx = handle, ecx = op, edx = void *uarg (Ring 3), esi = uarg_size
 // -> eax = результат драйвера/менеджера или DRV_ERR_*
-// ------------------------------------------------------------------
 void systemcall_drv_ioctl(struct regs *r)
 {
     int      h    = (int)r->ebx;
@@ -316,7 +308,7 @@ void systemcall_drv_ioctl(struct regs *r)
 
         uint32_t pages = size2 / PAGE_SIZE;
 
-        //Idempotency: та же физическая память, уже живая в ЭТОЙ задаче
+        //Idempotency: та же физическая память, уже живая в этой задаче
         for (uint32_t i = 0; i < DRV_MMAP_MAX; i++)
         {
             if (!drv_mmaps[i].used || drv_mmaps[i].phys != phys ||
@@ -329,8 +321,7 @@ void systemcall_drv_ioctl(struct regs *r)
             }
         }
 
-        //Поиск окна: сначала продвигаемся по bump-указателю, при его
-        //исчерпании — переиспользуем окна мертвых задач
+        //Поиск окна - сначала продвигаемся по bump-указателю, при его исчерпании — переиспользуем окна мертвых задач
         uint32_t va = 0;
         if (drv_mmap_next_va + size2 <= USER_MMAP_VA_LIMIT)
         {
@@ -408,10 +399,8 @@ void systemcall_drv_ioctl(struct regs *r)
     r->eax = (uint32_t)e->user_api->ioctl(e->user_api->user_priv, op, uarg, size);
 }
 
-// ------------------------------------------------------------------
-// Таймерный опрос драйверов из IRQ0. Вызывается только при kernel_schedule_lock == 0;
-// каждый timer_poll обязан быть коротким и неблокирующим (см. drv_user_api_t).
-// ------------------------------------------------------------------
+// Таймерный опрос драйверов из IRQ0.
+// Вызывается только при kernel_schedule_lock == 0;
 void drv_timer_poll(void)
 {
     if (!drv_user_ready) return;

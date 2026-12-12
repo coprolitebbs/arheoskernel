@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -135,8 +135,8 @@ void kbd_hotkey_process(uint8_t scancode)
     }
 
     //Определяем, должен ли хоткей сработать именно в этом событии
-    //Для модификаторных комбинаций это "оба зажаты прямо сейчас", для
-    //связки Ctrl+Space — "в этом событии пришло нажатие Space при зажатом Ctrl"
+    //Для модификаторных комбинаций это "оба зажаты прямо сейчас",
+    //для связки Ctrl+Space — нажатие Space при зажатом Ctrl
     bool combo_now = false;
     switch (locale_hotkey)
     {
@@ -152,13 +152,13 @@ void kbd_hotkey_process(uint8_t scancode)
     case HOTKEY_CTRL_SPACE:
         //Реагируем только на момент нажатия Space (скан-код 0x39) при уже зажатом Ctrl
         //Порядок "Space раньше Ctrl" хоткеем не считается — это совпадает с macOS
-        //и защищает от ложных срабатываний при обычном наборе текста
+        //и защитит от ложных срабатываний
         combo_now = hotkey_ctrl_held && !is_release && (code == 0x39);
         break;
     default:
         break;
     }
-    //Срабатываем на фронте - один раз при входе в комбинацию, не повторяемся до её снятия
+    //Срабатываем на фронте - один раз при входе в комбинацию
     //Для Ctrl+Space это дает повторное срабатывание при повторном нажатии Space,
     //пока Ctrl остается зажатым — циклический перебор раскладок
     if (combo_now && !hotkey_triggered)

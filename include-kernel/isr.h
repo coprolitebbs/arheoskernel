@@ -21,6 +21,11 @@
 #include <stdint.h>
 #include "task.h"
 
+//Кольцо AUX-байтов мыши. Контроллер i8042 выдает байты мыши и клавиатуры
+//через порт 0x60, различие — только бит AUX (bit5) в статусе (0x64)
+#define MOUSE_RX_SIZE 128   //степень двойки
+#define MOUSE_RX_MASK (MOUSE_RX_SIZE - 1)
+
 extern int xoffs;
 extern volatile uint32_t tick_count;
 extern volatile uint8_t mouse_irq_fired;   //IRQ12: PS/2 мышь (AUX), ставится в irq44_handler

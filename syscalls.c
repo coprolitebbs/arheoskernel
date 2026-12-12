@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+* Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -118,9 +118,6 @@ void systemcall_draw_string(struct regs *r)
 }
 
 //текущая геометрия экрана из кэша графического слоя
-//boot_info описывает только режим, выставленный загрузчиком: после смены разрешения на ходу
-//(SYS_GRAPH_INFO SET_MODE) он уже не соответствует действительности, и рисование по его числам
-//уезжает в чужие строки LFB — артефакты, дублирование и триплирование картинки по горизонтали
 static void gr_sys_screen_dims(uint32_t *w, uint32_t *h)
 {
     gr_mode_info_t m;
@@ -148,10 +145,8 @@ void systemcall_draw_char(struct regs *r)
 
 void systemcall_get_fb_info(struct regs *r)
 {
-    //геометрия обязана идти от активного режима графического слоя: setbg,
-    //sekhmet и arfetch собирают свой рендер из этих чисел, и после смены
-    //режима boot_info отдавал бы старые width/height/bpp/pitch — обои и
-    //графика рисовались в формате уже несуществующего режима
+    //геометрия обязана идти от активного режима графического слоя:
+    //setbg, sekhmet и arfetch собирают свой рендер из этих чисел
     gr_mode_info_t m;
     if (gr_get_current_mode(&m) == GR_OK &&
             m.xres != 0 && m.yres != 0 && m.bpp != 0 && m.pitch != 0)
@@ -406,10 +401,11 @@ void systemcall_readdir(struct regs *r)
     r->eax = FS_OK;
 }
 
-//Канонический редактор строки ядра (cooked STDIN)
-//SYS_READ(STDIN) в cooked-режиме сам набирает строку до Enter: печатает эхо,
-//правит её (Backspace/DEL, стрелки, HOME/END), отменяет по Ctrl+C и мигает курсором
-//Приложение получает готовую UTF-8 строку, завершённую '\n' (пользовательский scanf/u_read этого даже не замечают — они читают байты).
+//Канонический редактор строки ядра (cooked STDIN) SYS_READ(STDIN) в cooked-режиме сам
+//набирает строку до Enter: печатает эхо, правит её (Backspace/DEL, стрелки, HOME/END),
+//отменяет по Ctrl+C и мигает курсором
+//Приложение получает готовую UTF-8 строку, завершённую '\n'
+//(пользовательский scanf/u_read этого не замечают — они читают байты).
 
 //Число Unicode-кодпойнтов в первых bytes байтах UTF-8 строки
 static uint32_t cooked_cp_count(const char *buf, uint32_t bytes)
@@ -477,7 +473,8 @@ static void cooked_track_end_from_cursor(tty_t *t)
 }
 
 //Ячейка экрана для байта pos внутри набираемой строки.
-//Считаем от конца строки (kernel_end_row/col актуальны после каждого изменения), поэтому переносы и скроллы позицию не сбивают
+//Считаем от конца строки (kernel_end_row/col актуальны после каждого изменения),
+//поэтому переносы и скроллы позицию не сбивают
 static void cooked_calc_cursor_cell(const tty_t *t, uint32_t pos, int32_t *out_row, int32_t *out_col)
 {
     int cols = (int)t->console_cols;
@@ -521,8 +518,8 @@ static int cooked_emit_uint(char *out, int n, uint32_t v)
     return n;
 }
 
-//CUP-последовательность \x1B[row+1;col+1H прямо в STDOUT ядра
-//(координаты 1-based, как требует ANSI, парсер ядра сам клампит за экран)
+//CUP-последовательность \x1B[row+1;col+1H прямо в STDOUT ядра (координаты 1-based,
+//как требует ANSI, парсер ядра сам клампит за экран)
 static void cooked_emit_cup(int32_t row, int32_t col)
 {
     char seq[24];
@@ -541,7 +538,8 @@ static void cooked_emit_cup(int32_t row, int32_t col)
     }
 }
 
-//Перерисовка хвоста строки: CUP к ячейке (row,col), печать line_buffer[from..),
+//Перерисовка хвоста строки:
+//CUP к ячейке (row,col), печать line_buffer[from..),
 //фиксация нового конца строки и EL-очистка остатка ряда (вместо пробела — чтобы не уехать за
 //нижнюю границу экрана и не вызвать лишний скролл)
 //При отключенном эхе (TTY_ECHO снят) печать не производится вовсе
@@ -612,7 +610,7 @@ static int cooked_deliver_line(tty_t *t, uint8_t *user_buf, uint32_t count)
 
     if (t->line_sent_bytes >= total + 1)
     {
-        //Строка исчерпана: чистим состояние, следующая — с чистого листа
+        //Строка исчерпана: чистим состояние
         t->line_ready        = false;
         t->copied_bytes      = 0;
         t->line_cursor_pos   = 0;
@@ -694,7 +692,7 @@ void systemcall_file_read(struct regs *r)
             return;
         }
 
-        //2) Старт новой строки: якорь — текущая позиция текстового курсора ядра
+        //2) Старт новой строки: привязка — текущая позиция текстового курсора ядра
         if (!tty->kernel_line_active && tty->copied_bytes == 0)
         {
             tty->input_start_x      = tty->cursor_x;
@@ -704,8 +702,7 @@ void systemcall_file_read(struct regs *r)
             tty->line_sent_bytes    = 0;
             tty->kernel_ctrl_down   = false;
             tty->kernel_e0_prefix   = false;
-            //Конец строки сейчас = сам якорь. Без этой синхронизации позиция курсора считается от
-            //устаревшего kernel_end (при первом чтении это 0,0, при повторном — конец предыдущей строки)
+            //Конец строки сейчас = сама привязка
             cooked_track_end_from_cursor(tty);
             //Мигание и глиф — только при включенном эхе (ввод без эха — невидимый)
             tty->kernel_line_active = echo;
@@ -2047,7 +2044,6 @@ void systemcall_usb_rescan(struct regs *r)
 //SYS_PCI_READ_CFG: ebx = PCI_BDF(bus,dev,func), ecx = offset (0..255);
 //-> eax = dword из конфиг-пространства или -1
 //Читаются только устройства из реестра — userspace не может тыкать произвольные конфиг-циклы в живую шину
-
 void systemcall_pci_count(struct regs *r)
 {
     r->eax = (uint32_t)pci_scan_all();
@@ -2125,9 +2121,8 @@ void systemcall_tty_line_edit(struct regs *r)
     }
     else if (r->ebx == 1)
     {
-        //Сначала стираем глиф со старой ячейки (иначе при сдвиге курсора влево/HOME/END
-        //в старой ячейке остается блочный след),
-        //затем обновляем якорь/смещение и рисуем курсор на новом месте
+        //Сначала стираем глиф со старой ячейки,
+        //затем обновляем привязку/смещение и рисуем курсор на новом месте
         kconsole_line_cursor_hide();
         current_tty->line_anchor_x = (r->ecx & 0xFFFFu) * current_tty->cell_w;
         current_tty->line_anchor_y = (r->ecx >> 16) & 0xFFFFu;
@@ -2233,20 +2228,20 @@ void systemcall_get_mount_info(struct regs *r)
 }
 
 
-//Стражи совпадения layout пользовательских зеркал ugraph.h со структурами
-//графического слоя: маршалинг в systemcall_graph_info идет побайтово
+//Проверки совпадения layout пользовательских зеркал ugraph.h со структурами
+//графического слоя:
+//Маршалинг в systemcall_graph_info идет побайтово
 _Static_assert(sizeof(u_gr_mode_info_t) == sizeof(gr_mode_info_t),
                "u_gr_mode_info_t layout mismatch");
 _Static_assert(sizeof(u_gr_fix_info_t) == sizeof(gr_fix_info_t),
                "u_gr_fix_info_t layout mismatch");
-
 //SYS_GRAPH_INFO: информация об активном видеодрайвере графического слоя
 //ebx = op-код GRAPH_INFO_*; ecx = указатель Ring 3 (для GRAPH_INFO_MODE
 //ecx = индекс режима, а указатель лежит в edx; для GRAPH_INFO_SET_MODE
 //ecx = индекс целевого режима). Возврат: eax = 0/-1, для SET_MODE —
 //отрицательный код GR_ERR_*.
-//Источник данных — активный драйвер реестра graphic_layer.c: для
-//fbdrv-fallback это boot-режим из bootinfo, для vesa_fb — вся таблица
+//Источник данных — активный драйвер реестра graphic_layer.c:
+//для fbdrv-fallback это boot-режим из bootinfo, для vesa_fb — вся таблица
 //VBE-режимов, собранная загрузчиком, с возможной сменой режима на ходу
 void systemcall_graph_info(struct regs *r)
 {
@@ -2333,21 +2328,20 @@ void systemcall_graph_info(struct regs *r)
 
     //Смена режима активного драйвера на ходу: ecx = индекс режима (0 .. mode_count-1)
     // Указателя нет — операция только переключает режим
-    //Возврат не -1, а сам отрицательный код GR_ERR_*: Ring 3
-    //может отличить "нет такого режима" (-9) от "драйвер не умеет менять режим"
+    //Возврат не -1, а сам отрицательный код GR_ERR_*:
+    //Ring 3 может отличить "нет такого режима" (-9) от "драйвер не умеет менять режим"
     //(-3, fbdrv-fallback) и "ошибка ввода-вывода" (-7)
     case GRAPH_INFO_SET_MODE:
     {
-        //трасса: syscall дошел до ядра с нужным индексом
-        com_puts("[GINFO] set_mode idx=");
-        com_puthex(r->ecx);
-        com_puts("\n");
-        //смена режима — атомарная секция ядра: таймер не должен вытеснять контекст задачи
-        //посреди gr_set_mode
-        //Внутри нее ядро меняет глобальное состояние графического слоя, а трамплин real mode
+        //syscall дошел до ядра с нужным индексом
+        //com_puts("[GINFO] set_mode idx=");
+        //com_puthex(r->ecx);
+        //com_puts("\n");
+        //Внутри ядро меняет глобальное состояние графического слоя, а трамплин real mode
         //(vbe_rm_exec) уходит в BIOS int 10h.
-        //прилетевший посреди этого IRQ0 с schedule() переключает CR3/esp, и контекст продолжения
-        //смены режима становится мусором. держим блокировку до конца redraw консолей
+        //Прилетевший посреди этого IRQ0 с schedule() переключает CR3/esp, и контекст продолжения
+        //смены режима становится мусором.
+        //Держим блокировку до конца redraw консолей
         uint8_t saved_sched_lock = kernel_schedule_lock;
         kernel_schedule_lock = 1;
 
@@ -2374,10 +2368,11 @@ void systemcall_graph_info(struct regs *r)
 
 
 
-//SYS_GR_PRIM: примитивы графического слоя из Ring-3 — заливка, линия (диагонали на Geode идут аппаратным векторным движком GP),
+//SYS_GR_PRIM: примитивы графического слоя из Ring-3 —
+//заливка, линия (диагонали на Geode идут аппаратным векторным движком GP),
 //копирование области внутри экрана (GP BLT) и блит RAM->FB.
-//Примитивы сознательно идут через gr_* активного драйвера, а не через fb-драйвер: после смены
-//разрешения fb-драйвер держит геометрию bootinfo, а слой — фактическую.
+//Примитивы сознательно идут через gr_* активного драйвера, а не через fb-драйвер:
+//после смены разрешения fb-драйвер держит геометрию bootinfo, а слой — фактическую.
 //gr_* сами возвращают GR_ERR_NODEV (-2), если активного драйвера нет.
 //eax = SYS_GR_PRIM, ebx = op (GR_PRIM_*), ecx = указатель задачи на int32[6] с параметрами (раскладка в userspace/include/syscall.h)
 void systemcall_gr_prim(struct regs *r)
@@ -2417,11 +2412,6 @@ void systemcall_gr_prim(struct regs *r)
 }
 
 
-
-
-//==================== МЫШЬ (mouse.drv) ====================
-//Единый курсор по модели Windows: все зарегистрированные провайдеры
-//(PS/2 сейчас, USB-HID в будущем) суммируются драйвером в один курсор
 
 //SYS_MOUSE_GET (72): eax=x (или -1 если мыши нет), ebx=y, ecx=buttons
 void systemcall_mouse_get(struct regs *r)

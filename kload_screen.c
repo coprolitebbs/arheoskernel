@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -16,7 +16,7 @@
  */
 
 /*
- * kload_screen.c - ARHeOS загрузочный splash screen.
+ * kload_screen.c - SEFETOS загрузочный splash screen.
  *
  *
  *   +-- ----------- ------------------------------------------------+
@@ -24,10 +24,10 @@
  *   |                                                               |
  *   |             +---------------------------+                     |
  *   |             |                           |                     |
- *   |             |       A R H e O S         |                     |
+ *   |             |       S E F E T O S       |                     |
  *   |             |                           |                     |
- *   |             | Alternate Retro           |                     |
- *   |             | Home entertainment        |                     |
+ *   |             | Simple Environment        |                     |
+ *   |             | For Every Target          |                     |
  *   |             | Operating System v0.1     |                     |
  *   |             +---------------------------+                     |
  *   |             ============================                      |
@@ -42,7 +42,7 @@
  *   |             |  [=====>     ]            |                     |
  *   |             +---------------------------+                     |
  *   |                                                               |
- *   |          ARHeOS (c) 2026 - Навеяно старыми ОС                 |
+ *   |          SEFETOS (c) 2026 - Навеяно старыми ОС                |
  *   |              Загрузка, ожидайте...                            |
  *   +---------------------------------------------------------------+
  */
@@ -272,7 +272,7 @@ static void draw_static(void)
 
     //Заголовок
     {
-        const char *title = "A R H e O S";
+        const char *title = "S E F E T O S";
         uint32_t tl = 0;
         while (title[tl]) tl++;
         uint32_t tw = tl * 8;
@@ -283,7 +283,7 @@ static void draw_static(void)
     }
 
     //Дополнительные строки
-    color_string_centered(header_y + 40, "Alternate Retro Home entertainment Operating System", C_TEXT_DIM);
+    color_string_centered(header_y + 40, "Simple Environment For Every Target Operating System", C_TEXT_DIM);
     color_string_centered(header_y + 56, "System Bootstrap v0.1", C_TEXT_DIM);
 
     //Панель статуса
@@ -314,7 +314,7 @@ static void draw_static(void)
     //Футер
     {
         uint32_t fy = panel_y + ph + 18 + 400;
-        color_string_centered(fy,"ARHeOS (c) 2026  -  \x8D\xA0\xA2\xA5\xEF\xAD\xAE \xE1\xE2\xA0\xE0\xEB\xAC\xA8 \x8E\x91", C_TEXT_DIM);
+        color_string_centered(fy,"SEFET (c) 2026  -  \x8D\xA0\xA2\xA5\xEF\xAD\xAE \xE1\xE2\xA0\xE0\xEB\xAC\xA8 \x8E\x91", C_TEXT_DIM);
         color_string_centered(fy + 14, "\x87\xA0\xA3\xE0\xE3\xA7\xAA\xA0, \xAE\xA6\xA8\xA4\xA0\xA9\xE2\xA5...", C_TEXT_DIM);
     }
 
@@ -735,7 +735,8 @@ void load_screen_add_string(const char *fmt, ...)
     if (!load_screen_can_paint) return;
 
     //Если экран был стёрт кем-то снаружи - восстанавливаем статику
-    //(которая включает redraw_log). Иначе перерисовываем только лог
+    //(которая включает redraw_log).
+    //Иначе перерисовываем только лог
     if (screen_is_damaged())
     {
         draw_static();
@@ -749,8 +750,6 @@ void load_screen_add_string(const char *fmt, ...)
 
 void fake_load_screen_add_string(const char *fmt, ...){
     _msleep((1 + strlen(fmt)) * 30);
-
-
 }
 
 

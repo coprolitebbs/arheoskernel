@@ -18,7 +18,7 @@
 #include "include/thoth.h"
 #include "include/thoth_platform.h"
 
-#ifndef ARHEOS_OS
+#ifndef SEFET_OS
 
 #ifdef _WIN32
 #  include <windows.h>
@@ -1119,4 +1119,4 @@ void tp_clipboard_clear(void)
 
 
 
-#endif // !ARHEOS_OS
+#endif // !SEFET_OS

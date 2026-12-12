@@ -18,7 +18,7 @@
 #include "include/thoth.h"
 #include "include/thoth_platform.h"
 
-#if defined(ARHEOS_OS)
+#if defined(SEFET_OS)
 extern void *malloc(size_t);
 extern void  free(void *);
 #else

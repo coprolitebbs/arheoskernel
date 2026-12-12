@@ -37,7 +37,7 @@ static bool driver_caps_lock_state = false;
 static bool current_hardware_led_state = false;
 static uint8_t led_command_state = 0;
 
-//  ----- внутренние функции  -----
+//----- внутренние функции  -----
 
 static void kbd_wait_write(void)
 {

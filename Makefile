@@ -39,9 +39,9 @@ DRVFLAGS         := -m32 -march=i386 -ffreestanding -fno-common -fno-stack-prote
                     -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-pie -MMD -MP
 USER_CCFLAGS     := -m32 -march=i386 -ffreestanding -nostdlib -Os -fno-stack-protector \
                     -fno-toplevel-reorder -fno-pie -fno-common -mstringop-strategy=loop \
-                    -fno-builtin -DCOMPILE_BIN -DARHEOS_OS -MMD -MP
+                    -fno-builtin -DCOMPILE_BIN -DSEFET_OS -MMD -MP
 USER_CCFLAGS_ELF := -m32 -march=i386 -ffreestanding -fPIE -fno-stack-protector \
-                    -fno-builtin -Os -DARHEOS_OS -MMD -MP
+                    -fno-builtin -Os -DSEFET_OS -MMD -MP
 
 USER_LDFLAGS_ELF := -m elf_i386 -pie -e _start
 KERNEL_LDFLAGS   := -m elf_i386

@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -67,10 +67,11 @@ static const void *kernel_get_active_locale(void)
 
 
 //Универсальный USB DMA-аллокатор.
-//Возвращает физически непрерывный блок, identity-mapped в VA-пространство ядра
-//(а значит — и в адресное пространство драйвера, который живёт в том же CR3).
+//Возвращает физически непрерывный блок, замапленный в адресное пространство ядра
+//(и в адресное пространство драйвера, который живёт в том же CR3).
 //Используется драйвером для QH/TD и больших transfer-буферов.
-//Прототип вынесен в use_drivers.h: через sound_layer его же получат звуковые драйверы под DMA-кольца (AC'97 BDL, SB16)
+//Прототип вынесен в use_drivers.h:
+//через sound_layer его же получат звуковые драйверы под DMA-кольца (AC'97, SB16)
 void *kernel_usb_dma_alloc(uint32_t size, uint32_t *phys_out)
 {
     if (size == 0 || !phys_out) return NULL;
@@ -78,16 +79,11 @@ void *kernel_usb_dma_alloc(uint32_t size, uint32_t *phys_out)
     uint32_t phys  = (uint32_t)pmm_alloc_pages(pages);
     if (!phys) return NULL;
 
-    //Реальное железо (CF-18): HC читает/пишет память DMA в обход кэша CPU.
+    //Для реального железа (CF-18), HC читает/пишет память DMA в обход кэша CPU.
     //Identity-map RAM кэшируемый, поэтому перепривязываем выделенные страницы как uncached (PCD|PWT). На QEMU (TCG) это безвредно.
     vmm_map_pages_uncached(phys, pages * PAGE_SIZE);
 
-    //КРИТИЧНО (реальное железо, CF-18/Pentium M): у этих физических страниц могут остаться грязные строки L1/L2 от предыдущей кешируемой жизни
-    //страницы (куча, ELF-загрузчик, BIOS). Строка теперь нечитаема процессором через UC-алиас,
-    //но при вытеснении (а вытеснения идут постоянно: вывод на экран, код опроса) она запишется
-    //в DRAM и затрет свежие DMA-данные
-    //wbinvd сбрасывает все dirty-линии в DRAM ДО того, как драйвер запишет структуры и HC начнёт DMA. Дальше все обращения идут через UC-алиас,
-    //грязных линий для этих PA больше не возникает. На QEMU это no-op.
+    //Кэш процессора чистим, иначе бывают случаи вычитки мусора оттуда вместо нужных данных
     __asm__ __volatile__("wbinvd" ::: "memory");
 
     *phys_out = phys;
@@ -114,9 +110,9 @@ void drivers_init(void)
 {
     module_info_t *m = 0;
 
-    //Реестр драйверов для Ring 3 (SYS_DRV_OPEN/IOCTL/CLOSE). Драйверы
-    //регистрируются по мере загрузки ниже; без Ring 3 интерфейса — с
-    //user_api = NULL (видны через DRV_IOCTL_GET_INFO, ioctl -> DRV_ERR_NOIF)
+    //Реестр драйверов для Ring 3 (SYS_DRV_OPEN/IOCTL/CLOSE).
+    //Драйверы регистрируются по мере загрузки ниже;
+    //без Ring 3 интерфейса — с user_api = NULL (видны через DRV_IOCTL_GET_INFO, ioctl -> DRV_ERR_NOIF)
     drv_user_init();
 
     m = &boot_info->modules[0];
@@ -156,7 +152,7 @@ void drivers_init(void)
         blockdevice_driver->malloc_ptr = kmalloc;
         blockdevice_driver->free_ptr   = kfree;
         blockdevice_driver->yield_ptr  = sys_yield;
-        //Ядровые указатели для FDC-транспорта «Дискеты» (fd0/fd1):
+        //Ядровые указатели для FDC-транспорта "Дискеты" (fd0/fd1):
         //флаг IRQ6 из isr.c и запрет schedule() на время команды FDC
         blockdevice_driver->floppy_irq_fired_ptr = &floppy_irq_fired;
         blockdevice_driver->schedule_lock_ptr    = &kernel_schedule_lock;
@@ -215,9 +211,6 @@ void drivers_init(void)
         usb_driver_api->dma_free_ptr = kernel_usb_dma_free;
         usb_driver_api->get_ticks = kernel_get_ticks;
 
-        //Маркер сборки: должен появиться в логе до строк "EHCI ...".
-        //Если его нет — в сборку попал старый use_drivers.c (без wbinvd
-        //в kernel_usb_dma_alloc), и на реальном железе DMA-память портится.
         //load_screen_add_string("USBDMA: alloc=uncached+wbinvd (kernel build 3)");
 
         //load_screen_add_string("clearing registry");
@@ -227,7 +220,7 @@ void drivers_init(void)
         int res = usb_driver_api->usb_start();
         (void)res;
 
-        //Драйвер сам заполняет devices[] и device_count.
+        //Драйвер сам заполнит devices[] и device_count.
         //Ядро просто перекладывает записи в реестр
         for (uint32_t i = 0; i < usb_driver_api->device_count; i++)
         {
@@ -321,7 +314,7 @@ void drivers_init(void)
     //load_screen_add_string("FB & Block & USB & Fat12 & EXT2 drivers loaded");
 
     //Инициализация высокоуровневых слоёв графики и звука.
-    //Графика: внешние драйверы ещё не подгружены (они грузятся позже из adrv/ по boot.cfg),
+    //Внешние драйверы ещё не подгружены (они грузятся позже из adrv/ по boot.cfg),
     //поэтому активируется fb-совместимый fallback поверх штатного fb_driver.
     //Позже graphic_layer_register_driver() сам переключит активный драйвер, если у него приоритет не ниже.
     init_graphic_layer();
@@ -329,13 +322,8 @@ void drivers_init(void)
 }
 
 
-//Единая расшифровка SND_DIAG_* для загрузочного экрана (коды — из
-//driver_sound_layer.h, заполнение — в driver_main/late_init звукового
-//драйвера, по образцу MPST_* драйвера мыши). Драйверы на экран НЕ печатают:
-//причину отказа они выражают diag-кодами (debug1/debug2) и longname, весь
-//вывод экрана загрузки ведет ядро — через load_screen_add_string().
-//Отсутствие одного из звуковых драйверов (ac97 без sb16 и наоборот) —
-//штатная ситуация, загрузка не прерывается
+//Единая расшифровка SND_DIAG_* для загрузочного экрана (коды — из driver_sound_layer.h,
+//заполнение — в driver_main/late_init звукового драйвера, по образцу MPST_* драйвера мыши).
 static void snd_report_detect(const char *drv_name, const snd_driver_t *sdrv)
 {
     if (!sdrv)
@@ -400,12 +388,8 @@ int load_additional_drivers(cfg_file_t *cfg)
         return DRV_STATUS_LOAD_ERROR;
     }
     //На время загрузки дополнительных драйверов маскируем IRQ1 и IRQ12.
-    //Драйвер мыши внутри init ведет с контроллером диалог (чтение CCB,
-    //Reset, ACK), и ответ на команду 0x20 приходит как обычный байт с AUX==0 —
-    //контроллер оформляет его прерыванием клавиатуры. Без маски обработчик
-    //IRQ1 вычитал бы этот байт как скан-код, и детект иногда падал на шаге
-    //чтения CCB (наблюдалось на 86box). Внутри цикла return нет, так что
-    //маски гарантированно снимаются после цикла
+    //Драйвер мыши внутри init ведет с контроллером диалог (чтение CCB, Reset, ACK),
+    //и ответ на команду 0x20 приходит как обычный байт с AUX==0
     uint8_t pic1_imr = inb(0x21);
     uint8_t pic2_imr = inb(0xA1);
     outb(0x21, pic1_imr | 0x02);   //IRQ1 — клавиатура
@@ -525,13 +509,6 @@ int load_additional_drivers(cfg_file_t *cfg)
                         com_puts(drv_name);
                         com_puts(" registration failed\n");
                     }
-                    //Живой драйвер (debug1 == SND_DIAG_OK) показывает найденное
-                    //железо ("Intel ICH AC'97 codec 8384:7650 (DMA ring)").
-                    //Драйвер, зарегистрированный без железа (user_api без
-                    //pcm/mixer, ненулевой debug1) — ПРИЧИНУ, почему алиас
-                    //"sound" не его. Печатать longname безусловно было нельзя:
-                    //у драйвера со статическим longname такая строка
-                    //неотличима от "железо найдено"
                     else if (sdrv->debug1 == SND_DIAG_OK)
                     {
                         load_screen_add_string("SND: %s -> %s", drv_name, sdrv->longname);

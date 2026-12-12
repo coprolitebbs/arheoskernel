@@ -20,7 +20,7 @@
 
 
 // === Данный файл предназначен только для сборки под ARHEOS ===
-#ifdef ARHEOS_OS
+#ifdef SEFET_OS
 
 #include "../../include/ustd.h"
 #include "../../include/umemory.h"
@@ -365,4 +365,4 @@ bool tp_take_paste_buf(const uint8_t **b, uint32_t *l)
     return false;
 }
 
-#endif //ARHEOS_OS
+#endif //SEFET_OS

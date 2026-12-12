@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -80,8 +80,8 @@ void vmm_destroy_address_space(page_directory_t *dir)
 
 
 //Заполняет один PDE в user-PD из kernel_directory, если тот пуст и не запрещён политикой
-//(user-диапазон без critical). Для critical PDE создаёт свежую PT, чтобы изолировать
-//user-PD от kernel_directory
+//(user-диапазон без critical).
+//Для critical PDE создаёт свежую PT, чтобы изолировать user-PD от kernel_directory
 //Идемпотентна: если PDE уже непустой — ничего не делает
 void vmm_sync_pde_into_user_pd(page_directory_t *user_pd, uint32_t pd_index)
 {
@@ -93,7 +93,7 @@ void vmm_sync_pde_into_user_pd(page_directory_t *user_pd, uint32_t pd_index)
     if (pde & PAGE_USER) return;              //user-PDE в kernel_dir быть не должно
     if ((*user_pd)[pd_index] != 0) return;    //уже заполнено
 
-    //user-диапазон: без critical не трогаем
+    //user-диапазон - без critical не трогаем
     if (pd_index >= 256 && pd_index <= 511 && !vmm_pde_is_critical(pd_index)) return;
 
     //4MB page — не PT, копируем как есть
@@ -110,9 +110,9 @@ void vmm_sync_pde_into_user_pd(page_directory_t *user_pd, uint32_t pd_index)
         uint32_t new_pt_phys = (uint32_t)pmm_alloc_page();
         if (!new_pt_phys)
         {
-            com_puts("[VMM] WARN: cannot alloc PT for critical PDE ");
-            com_puthex(pd_index);
-            com_puts("\n");
+            //com_puts("[VMM] WARN: cannot alloc PT for critical PDE ");
+            //com_puthex(pd_index);
+            //com_puts("\n");
             return;
         }
         page_table_t *old_pt = (page_table_t*)old_pt_phys;
@@ -230,15 +230,7 @@ void vmm_map_pages_uncached(uint32_t phys, uint32_t size)
     {
         uint32_t p_addr = phys + offset;
         uint32_t v_addr = phys + offset;
-        //MMIO-окно обязано быть видно и из user-контекста: сисколлы драйверов
-        //(смена режима Geode, обход регистров DC/GP, EHCI) исполняются на CR3
-        //звонившей задачи, а не на kernel_directory. Без critical-PDE окно
-        //оседало бы только в kernel_directory: task_mirror_kernel_pde при
-        //рождении PDE пропускает некритичные PDE диапазона 256..511,
-        //task_propagate_kernel_pte пропускал задачи с пустым PDE, а
-        //spawn-sync их тоже не копирует. Первый же обход регистра из
-        //сисколла падал page fault present=0 (на GX1 - чтение GP_BLT_STATUS
-        //по 0x4000820C прямо после установки окна, до программирования режима)
+        //MMIO-окно обязано быть видно и из user-контекста
         vmm_mark_pde_critical(v_addr >> 22);
         vmm_map_page(kernel_directory, v_addr, p_addr,
                      PAGE_PRESENT | PAGE_WRITE | PAGE_PCD | PAGE_PWT);
@@ -260,8 +252,6 @@ void vmm_unmap_page(page_directory_t *dir, uint32_t virt)
     if (table_phys < 0x100000 || table_phys >= 0xC0000000) return;  //порченый PDE
 
     //запрещаем unmap через PT, разделяемый с kernel_directory (для user-PD).
-    //PT identity-областей и kernel heap шарится по значению PDE во все user-PD;
-    //обнуление PTE в таком PT стирает mapping глобально для ядра и всех задач.
     //Защита от vm_pages-записей с мусорным virt (после порчи heap_next/структур).
     if (dir != kernel_directory && kernel_directory &&
             ((*kernel_directory)[pd_index] & 0xFFFFF000) == table_phys)

@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -220,9 +220,9 @@ int vbe_rm_exec(vbe_rm_regs_t *regs)
     }
     //if (drained_kbd)
     //{
-        //com_puts("[VBE_RM] drained stuck kbd bytes: ");
-        //com_puthex(drained_kbd);
-        //com_puts("\n");
+    //com_puts("[VBE_RM] drained stuck kbd bytes: ");
+    //com_puthex(drained_kbd);
+    //com_puts("\n");
     //}
 
     //Контроль затирания во время окна RM:

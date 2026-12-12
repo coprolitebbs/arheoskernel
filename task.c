@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+* Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -43,13 +43,7 @@ static spinlock_t sched_spinlock = {0};
 
 //Барьер вытеснения для CR3-окон спавна (task_spawn_elf / task_spawn_builtin)
 //Внутри окна CR3 указывает на каталог новой задачи
-//Если в этот момент придёт IRQ0 и schedule() переключит контекст, то после возврата в продолжение
-//спавна планировщик выставит CR3 = каталог родителя, и остаток окна (memcpy сегментов ELF,
-//запись argv на user-стек по VA 0x80000000−...) продолжит писать в чужое адресное пространство:
-//молча портить стек родителя или ловить PAGE FAULT ERR=0x2, если текущий контекст — kernel-поток
-//с kernel_directory (там PDE 511 с user-стеком отсутствует вовсе, CR2 попадает в самый верх user-стека,
-//например 0x7FFFFFF4/0x7FFFFFFD)
-//Поэтому окно делается атомарным по прерываниям:
+//Окно делается атомарным по прерываниям:
 //IF=0 на время окна, IRQ0 копится в PIC и доставляется сразу после восстановления флагов.
 //Save/restore вместо cli/sti — чтобы не потерять вложенное cli вызывающего
 static inline uint32_t task_irq_barrier_begin(void)
@@ -135,8 +129,8 @@ void load_user_program(task_t *task,uint32_t virt_addr,uint8_t *program,uint32_t
 //Планировщик (вызывается из обработчика таймера)
 void schedule(struct regs *r)
 {
-    //Блокировка планировщика обязана работать и вне ветки IRQ0: sys_yield
-    //из драйверов (ожидание движка GP в geodegx, циклы kbd и sound) попадает
+    //Блокировка планировщика обязана работать и вне ветки IRQ0:
+    //sys_yield из драйверов (ожидание движка GP в geodegx, циклы kbd и sound) попадает
     //сюда из syscall-контекста, где секция смены режима/spawn держит lock
     if (kernel_schedule_lock != 0) return;
 
@@ -165,7 +159,7 @@ void schedule(struct regs *r)
     //Вызываем сборщик мусора ядра
     cleanup_tasks();
 
-    //Опрос мыши: единый курсор живет внутри mouse.drv (модель Windows), ядро
+    //Единый курсор живет внутри mouse.drv (модель Windows), ядро
     //просто дергает poll(), чтобы AUX-буфер 8042 вычитывался даже тогда, когда
     //приложения не звали SYS_MOUSE_*. Неблокирующе, вызывается под cli
     if (mouse_driver_api && mouse_driver_api->enabled && mouse_driver_api->poll)
@@ -178,10 +172,8 @@ void schedule(struct regs *r)
     task_t *next_task = NULL;
     if (ready_queue)
     {
-        //Используем сохраненные копии old_state/old_pid, а не повторное чтение old_task->state
-        //если задача завершилась, cleanup_tasks() уже освободил  ее task_t (kfree) —
-        //повторное чтение полей из освобожденного блока кучи могло вернуть мусор
-        //(блок уже переиспользован kmalloc'ом) и уводило обход кольца по битому указателю next
+        //Используем сохраненные копии old_state/old_pid
+        //если задача завершилась, cleanup_tasks() уже освободил  ее task_t (kfree)
         task_t *start = (old_task && old_state != TASK_TERMINATED && old_pid != 0) ? old_task->next : ready_queue;
         task_t *t = start;
 
@@ -311,8 +303,6 @@ task_t* create_task(uint32_t entry)
         task->fds[i] = -1;
     }
     //Выделяем KERNEL_STACK_PAGES страниц под kernel stack (16KB)
-    //Одна страница не вмещает глубокие syscall-цепочки (spawn) с вложенными IRQ:
-    //переполнение тихо затирает живую страницу ниже
     task->kernel_stack_phys = (uint32_t)pmm_alloc_pages(KERNEL_STACK_PAGES);
     if(!task->kernel_stack_phys)
     {
@@ -1276,21 +1266,20 @@ void task_propagate_kernel_pte(uint32_t pd_index, uint32_t pt_index, uint32_t pt
             if (user_pde == kernel_pde) continue;//PT шаренная — PTE уже виден
             //Свежая PT: копируем PTE
             page_table_t *user_pt = (page_table_t*)(user_pde & 0xFFFFF000);
-            //Если по этому VA у процесса своя страница (PAGE_USER), затирать ее
-            //kernel-PTE нельзя: процесс потеряет страницу и упадет на выборке
-            //инструкции или чтении с ERR=5 сразу после возврата из сисколла.
+            //Если по этому VA у процесса своя страница (PAGE_USER), затирать ее kernel-PTE нельзя:
+            //процесс потеряет страницу и упадет на выборке инструкции или чтении с ERR=5
+            //сразу после возврата из сисколла.
             //Нормальная работа механизма предполагает, что identity-окно ядра
-            //и user-VA живут в разных PDE - при коллизии пишем сообщения в COM-порт
-            //и оставляем процессу его страницу
+            //и user-VA живут в разных PDE
             if ((*user_pt)[pt_index] & PAGE_USER)
             {
-                com_puts("[VMM] kernel PTE collision with user page pid=");
-                com_puthex(t->pid);
-                com_puts(" pd=");
-                com_puthex(pd_index);
-                com_puts(" pt=");
-                com_puthex(pt_index);
-                com_puts("\n");
+                //com_puts("[VMM] kernel PTE collision with user page pid=");
+                //com_puthex(t->pid);
+                //com_puts(" pd=");
+                //com_puthex(pd_index);
+                //com_puts(" pt=");
+                //com_puthex(pt_index);
+                //com_puts("\n");
                 continue;
             }
             (*user_pt)[pt_index] = pte_val & ~PAGE_USER;

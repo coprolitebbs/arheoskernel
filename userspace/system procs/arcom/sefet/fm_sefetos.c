@@ -16,7 +16,7 @@
  */
 
 #include <stdint.h>
-#if defined(ARHEOS_OS)
+#if defined(SEFET_OS)
 #include "../../../../include-kernel/lib.h"
 #else
 #include <string.h>

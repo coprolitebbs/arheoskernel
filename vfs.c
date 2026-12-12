@@ -402,7 +402,7 @@ int vfs_rename(const char *oldpath, const char *newpath)
     if (!oldpath || oldpath[0] != '/' || !newpath || newpath[0] != '/')
         return VFS_STATUS_IO_ERROR;
 
-    if (strcmp(oldpath, newpath) == 0) return FS_OK;   /* no-op */
+    if (strcmp(oldpath, newpath) == 0) return FS_OK;   //no-op
 
     uint32_t old_ml = 0, new_ml = 0;
     int old_slot = vfs_find_mount_slot(oldpath, &old_ml);
@@ -415,7 +415,7 @@ int vfs_rename(const char *oldpath, const char *newpath)
     vfs_get_relative_path_safe(oldpath, old_ml, old_rel);
     vfs_get_relative_path_safe(newpath, new_ml, new_rel);
 
-    //1. Пробуем драйверный fast-path: приёмник ещё не существует
+    //1. Пробуем драйверный fast-path - приёмник ещё не существует
     if (mnt->driver->rename)
     {
         int r = mnt->driver->rename(mnt->volume, old_rel, new_rel);
@@ -434,7 +434,7 @@ int vfs_rename(const char *oldpath, const char *newpath)
         if (!mnt->driver->rename)              return FS_NOT_SUPPORTED;
 
         int ur = mnt->driver->unlink(mnt->volume, new_rel);
-        if (ur != FS_OK) return ur;            /* откат: old цел, new цел */
+        if (ur != FS_OK) return ur;            //откат - old цел, new цел
 
         int r = mnt->driver->rename(mnt->volume, old_rel, new_rel);
         if (r == FS_OK) return FS_OK;
@@ -442,7 +442,7 @@ int vfs_rename(const char *oldpath, const char *newpath)
         return r;
     }
 
-    //3. Последний резерв: copy+unlink (driver не умеет / нет rename)
+    //3. copy+unlink
     int sfd = vfs_open(oldpath, FS_OPEN_READ);
     if (sfd < 0) return sfd;
     int dfd = vfs_open(newpath, FS_OPEN_WRITE | FS_OPEN_CREATE | FS_OPEN_TRUNCATE);
@@ -562,9 +562,10 @@ int vfs_init_system(void)
             }
         }
 
-        //перебрать все устройства. ВАЖНО: mount получает РЕАЛЬНЫЙ id устройства
-        //bi.id, а не индекс перечисления — enum_devices пропускает дырки от
-        //unregister_device (USB-hotplug), после них индекс != id
+        //перебрать все устройства.
+        //ВАЖНО: mount получает реальный id устройства bi.id, а не индекс перечисления —
+        //enum_devices пропускает дырки от unregister_device (USB-hotplug),
+        //после них индекс != id
         for (int i = 0; i < 16; i++)
         {
             if (blockdevice_driver->enum_devices(i, &bi) != FS_OK) break;
@@ -580,7 +581,7 @@ int vfs_init_system(void)
     }
 
     //Ни одно блочное устройство не подошло (или block-слой отключён) —
-    //последний шанс: legacy-путь драйвера ФС без block API (FDC-дискета / ATA PIO)
+    //последний шанс - legacy-путь драйвера ФС без block API (FDC-дискета / ATA PIO)
     if (!mounted)
     {
         res = vfs_mount("/", main_filesystem_fs_api, 0);

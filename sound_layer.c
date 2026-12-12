@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,21 +19,19 @@
 //sound_layer.c — реестр звуковых драйверов (Ring 0)
 //ABI драйверов описан в drivers/include_drivers/driver_sound_layer.h
 //
-//Единственные обязанности слоя:
 //  1. реестр snd_driver_t с внедрением ядерного рантайма (kmalloc/yield/
 //     DMA-память/printf) и автопереключением активного драйвера по priority;
 //  2. публикация активного драйвера в реестре менеджера drv_user.c под
 //     алиасом "sound" — Ring 3 подключается через drv_open("sound"),
-//     не зная, какое железо под ним (AC97, SB16, ...). Драйверы, не
-//     отдающие user_api, в Ring 3 не попадают.
+//     не зная, какое железо под ним (AC97, SB16, ...).
+//     Драйверы, не отдающие user_api, в Ring 3 не попадают.
 //
 //Ядро клиентом звукового api не является, Ring 3 работает с драйвером напрямую через
 //универсальные SND_UOP_* (см. userspace/include/uaudio.h).
-//Операции pcm/mixer в snd_driver_t остаются как ядро-ABI на будущее
-//(kernel-side потребители — kconsole-тесты и т.п.).
-//Фолбэка-драйвера (как fbdrv у графики) пока нет: пока ни один звуковой
-//драйвер не загружен, алиас "sound" не существует и drv_open("sound")
-//честно возвращает DRV_ERR_NOTFOUND.
+//Операции pcm/mixer в snd_driver_t остаются как ядро-ABI на будущее (kernel-side потребители —
+//kconsole-тесты и т.п.).
+//Фолбэка-драйвера (как fbdrv у графики) пока нет:
+//пока ни один звуковой драйвер не загружен, алиас "sound" не существует и drv_open("sound") возвращает DRV_ERR_NOTFOUND
 
 #include <stdint.h>
 #include <stddef.h>
@@ -65,9 +63,9 @@ static uint32_t snd_layer_get_ticks(void)
 
 //Внедрение ядерного рантайма
 
-//Ядерная реализация drv_cfg_api_t: указатели прямо на config.c — сигнатуры
-//совпадают с drv_config.h. Так любой звуковой драйвер читает свой
-///config/drivers/<имя>.cfg, не имея собственного доступа к VFS
+//Ядерная реализация drv_cfg_api_t:
+//указатели прямо на config.c — сигнатуры совпадают с drv_config.h.
+//Так любой звуковой драйвер читает свой config/drivers/<имя>.cfg, не имея собственного доступа к VFS
 static const drv_cfg_api_t kernel_cfg_api =
 {
     .version      = DRV_CFG_ABI_VERSION,
@@ -89,12 +87,7 @@ static void snd_inject_runtime(snd_driver_t *drv)
     //DMA-память: тот же путь, что и у USB-стека (uncached + wbinvd)
     if (!drv->dma_alloc_ptr) drv->dma_alloc_ptr = kernel_usb_dma_alloc;
     if (!drv->dma_free_ptr)  drv->dma_free_ptr  = kernel_usb_dma_free;
-    //printf драйверу НЕ пришиваем: раньше тут был kprintf, и любые
-    //печатания драйвера при детекте рисовались прямо поверх загрузочного
-    //экрана в углу. Драйвер сообщает результат SND_DIAG_*-кодами
-    //(debug1/debug2) и longname — их на экран выводит use_drivers.c
-    //через load_screen_add_string(). Поле printf_ptr остается в ABI
-    //для отладочного вывода самих драйверов (может остаться NULL)
+
     //Универсальное конфигурирование: /config/drivers/<имя>.cfg
     if (!drv->cfg_api)       drv->cfg_api       = &kernel_cfg_api;
 }
@@ -130,7 +123,7 @@ int sound_layer_register_driver(snd_driver_t *drv)
         if (snd_registry[i] == drv) return SND_ERR_BUSY;
     if (snd_driver_count >= SND_DRIVERS_MAX) return SND_ERR_NOMEM;
 
-    //Внедряем рантайм и даем драйверу поздний ход: late_init читает свой /config/drivers/<имя>.cfg
+    //Внедряем рантайм и делаем late_init, драйвер читает свой /config/drivers/<имя>.cfg
     // через cfg_api и завершает детект — заполняет pcm/mixer/debug1/debug2/longname.
     //Только после этого решаем, годится ли драйвер в реестр
     snd_inject_runtime(drv);

@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -397,10 +397,9 @@ static void kconsole_line_cursor_render_at(uint32_t cell_x, uint32_t cell_y, boo
             if (original_fg == 0) original_fg = console_fgcolor;
         }
 
-        //Стирание по правилам консоли: активный фон — заливаем им ячейку,
-        //иначе clear_tile (он возвращает на место пиксели обоев, а без обоев
-        //заливает тайл цветом фона). Пробелом стирать нельзя — глиф пробела
-        //на прозрачном фоне не рисует ни одного пикселя
+        //Стирание по правилам консоли:
+        //активный фон — заливаем им ячейку, иначе clear_tile (он возвращает на место пиксели обоев, а без обоев
+        //заливает тайл цветом фона)
         if (original_bg != 0xFFFFFFFF && fb && fb->fill_rect)
         {
             fb->fill_rect(cx, cy, current_tty->cell_w, current_tty->cell_h, original_bg);
@@ -484,18 +483,12 @@ void kconsole_update_cursor(void)
     if (current_tty->line_edit_active)
     {
         //Курсор редактора строки Ring-3 (Сехмет)
-        //Позиция = якорь строки + смещение внутри строки (SYS_TTY_LINE_EDIT).
-        //foreground_pid/line_ready здесь не проверяются: это состояние
-        //собственного редактора ядра. foreground_pid для Ring-3 шеллов никогда
-        //не выставляется, а line_ready залипает в true после первого Enter —
-        //с любым из этих флагов курсор Ring-3 не мигал бы никогда
+        //Позиция = якорь строки + смещение внутри строки (SYS_TTY_LINE_EDIT)
         if (tick_count - current_tty->last_blink_tick >= current_tty->cursor_tick_count)
         {
             current_tty->last_blink_tick = tick_count;
             current_tty->cursor_visible = !current_tty->cursor_visible;
 
-            //Курсор корректно переживает перенос строки ввода на следующую
-            //экранную строку и скролл (якорь скорректирован в kconsole_scroll_up)
             uint32_t cell_x, cell_y;
             kconsole_line_cursor_cell(&cell_x, &cell_y);
             kconsole_line_cursor_render_at(cell_x, cell_y, current_tty->cursor_visible);
@@ -555,8 +548,6 @@ void kernel_stdout_write_codepoint(uint32_t cp, uint32_t color)
             if (cell_y < current_tty->console_rows && cell_x < current_tty->console_cols)
                 current_tty->matrix[cell_y][cell_x].codepoint = ' ';
             if (fb && fb->clear_tile) fb->clear_tile(current_tty->cursor_x, current_tty->cursor_y, console_bgcolor);
-            //Пробелом стирать нельзя: его глиф на прозрачном фоне не рисует ни одного пикселя
-            //Стираем сплошным блоком цвета фона
             else if (fb && fb->draw_codepoint) fb->draw_codepoint(current_tty->cursor_x, current_tty->cursor_y, current_tty->cursor_code, console_bgcolor);
         }
         else if (current_row == current_tty->input_start_y)
@@ -630,11 +621,10 @@ void kernel_stdout_write_codepoint(uint32_t cp, uint32_t color)
     }
     else if (fb && fb->clear_tile)
     {
-        //Прозрачный фон (обои): глиф печатается без заливки и ложится поверх
-        //старых пикселей ячейки. Сперва возвращаем ячейке исходный вид
-        //(пиксели обоев или цвет фона), и только потом рисуем глиф — иначе
-        //при перерисовке строки (история команд, backspace) новый текст
-        //печатается поверх старого и остается грязь из символов
+        //Глиф печатается без заливки и ложится поверх старых пикселей ячейки.
+        //Сперва возвращаем ячейке исходный вид (пиксели обоев или цвет фона),
+        //и только потом рисуем глиф — иначе при перерисовке строки (история команд, backspace)
+        //новый текст печатается поверх старого и остается грязь из символов
         fb->clear_tile(current_tty->cursor_x, current_tty->cursor_y, console_bgcolor);
     }
 
@@ -763,28 +753,21 @@ void kconsole_scroll_up(void)
     {
         kconsole_redraw_screen();
     }
-    //Если экран скроллится вверх из-за вывода фонового процесса,
-    //мы должны подтянуть логическую сетку ввода вверх вслед за пикселями
     if (current_tty->input_start_y > 0)
     {
         current_tty->input_start_y--;
     }
 
-    //Якорь редактора строки (Ring-3) тоже уезжает вверх вместе с экраном
     if (current_tty->line_edit_active && current_tty->line_anchor_y > 0)
     {
         current_tty->line_anchor_y--;
     }
 
-    //Нарисованный глиф курсора уезжает вверх вместе с экраном (поля ячейки
-    //общие для редактора Ring-3 и cooked-редактора ядра)
     if (current_tty->line_cursor_drawn && current_tty->line_cursor_cell_y > 0)
     {
         current_tty->line_cursor_cell_y--;
     }
 
-    //Служебные координаты cooked-редактора тоже смещаются на строку вверх,
-    //иначе после скролла курсор набора и расчёт ячеек поедут по старой сетке
     if (current_tty->kernel_line_active)
     {
         if (current_tty->kernel_cursor_row > 0) current_tty->kernel_cursor_row--;
@@ -821,8 +804,6 @@ void kconsole_redraw_screen(void)
         }
     }
 
-    //После полной перерисовки глифа курсора на экране больше нет: сбрасываем
-    //флаг, чтобы последующее "скрытие" не трогало ячейку зря
     current_tty->line_cursor_drawn = false;
 }
 
@@ -1110,12 +1091,8 @@ void kconsole_reconfigure(cfg_file_t *cfg)
 
 
 //Пересчет геометрии консолей под текущий режим графического слоя.
-//Вызывается после успешной смены видеорежима на ходу (SYS_GRAPH_INFO,
-//op GRAPH_INFO_SET_MODE). Размеры окна считаются из gr_cur_mode, а не из
-//bootinfo: bootinfo описывает только загрузочный режим, который после
-//смены разрешения уже не соответствует реальности. Матрицы очищаются,
-//курсоры и редакторы строк сбрасываются — старые координаты могли выйти
-//за пределы новой геометрии
+//Вызывается после смены видеорежима на ходу (SYS_GRAPH_INFO, op GRAPH_INFO_SET_MODE).
+//Размеры окна считаются из gr_cur_mode, а не из bootinfo
 void kconsole_mode_changed(void)
 {
     uint32_t w = boot_info ? boot_info->width : 0;
@@ -1128,18 +1105,16 @@ void kconsole_mode_changed(void)
     }
     if (w == 0 || h == 0) return;
 
-    //трасса: дошли до переконфигурации консолей; тишина дальше означает
-    //проблемы уже после смены режима (перерисовка/заливка экрана)
-    com_puts("[KCON] mode changed to ");
-    com_puthex(w);
-    com_puts("x");
-    com_puthex(h);
-    com_puts("\n");
+    //com_puts("[KCON] mode changed to ");
+    //com_puthex(w);
+    //com_puts("x");
+    //com_puthex(h);
+    //com_puts("\n");
 
     for (int t = 0; t < TTY_TERMINALS_COUNT; t++)
     {
-        //размер ячейки берется из шрифта активной локали, проставленный
-        //при инициализации/переконфигурации; нули подменяем безопасными
+        //размер ячейки берется из шрифта активной локали,
+        //проставленный при инициализации/переконфигурации
         uint32_t cw = (tty_terminals[t].cell_w != 0) ? tty_terminals[t].cell_w : 8;
         uint32_t ch = (tty_terminals[t].cell_h != 0) ? tty_terminals[t].cell_h : LINE_HEIGHT;
         uint32_t cols = w / cw;
@@ -1151,8 +1126,8 @@ void kconsole_mode_changed(void)
         tty_terminals[t].console_cols = cols;
         tty_terminals[t].console_rows = rows;
 
-        //сброс позиций вывода и редакторов строк: содержимое набранных
-        //строк не сохраняем, после смены разрешения экран все равно чист
+        //сброс позиций вывода и редакторов строк - содержимое набранных строк не сохраняем,
+        //после смены разрешения экран все равно чист
         tty_terminals[t].cursor_x = 0;
         tty_terminals[t].cursor_y = 0;
         tty_terminals[t].input_start_x = 0;
@@ -1163,9 +1138,9 @@ void kconsole_mode_changed(void)
         tty_terminals[t].kernel_line_active = false;
     }
 
-    com_puts("[KCON] clearing screen\n");
+    //com_puts("[KCON] clearing screen\n");
     kconsole_clear_screen();
-    com_puts("[KCON] mode change done\n");
+    //com_puts("[KCON] mode change done\n");
 }
 
 

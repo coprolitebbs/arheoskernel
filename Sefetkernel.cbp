@@ -2,13 +2,13 @@
 <CodeBlocks_project_file>
 	<FileVersion major="1" minor="6" />
 	<Project>
-		<Option title="Arheoskernel" />
+		<Option title="Sefetkernel" />
 		<Option pch_mode="2" />
 		<Option compiler="null" />
 		<Option virtualFolders="drivers/fat12_driver/include/;drivers/fat12_driver/;drivers/ext2_driver/" />
 		<Build>
 			<Target title="Release">
-				<Option output="bin/Release/Arheoskernel" prefix_auto="1" extension_auto="1" />
+				<Option output="bin/Release/Sefetkernel" prefix_auto="1" extension_auto="1" />
 				<Option object_output="obj/Release/" />
 				<Option type="1" />
 				<Option compiler="null" />
@@ -301,6 +301,7 @@
 		</Unit>
 		<Unit filename="userspace/filesystem/config/boot/boot.cfg" />
 		<Unit filename="userspace/filesystem/config/boot/boot_usbtest.cfg" />
+		<Unit filename="userspace/filesystem/config/drivers/ac97.cfg" />
 		<Unit filename="userspace/filesystem/config/drivers/sb16.cfg" />
 		<Unit filename="userspace/filesystem/config/sekhmet/config.cfg" />
 		<Unit filename="userspace/filesystem/config/sekhmet/sekhmet.hlp" />
@@ -348,12 +349,6 @@
 			<Option compilerVar="CC" />
 		</Unit>
 		<Unit filename="userspace/system procs/arcom/Makefile" />
-		<Unit filename="userspace/system procs/arcom/arheos/fm_arheos.c">
-			<Option compilerVar="CC" />
-		</Unit>
-		<Unit filename="userspace/system procs/arcom/arheos/main_arheos.c">
-			<Option compilerVar="CC" />
-		</Unit>
 		<Unit filename="userspace/system procs/arcom/fm_core.c">
 			<Option compilerVar="CC" />
 		</Unit>
@@ -367,6 +362,12 @@
 			<Option compilerVar="CC" />
 		</Unit>
 		<Unit filename="userspace/system procs/arcom/posix/main_posix.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="userspace/system procs/arcom/sefet/fm_sefetos.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="userspace/system procs/arcom/sefet/main_sefetos.c">
 			<Option compilerVar="CC" />
 		</Unit>
 		<Unit filename="userspace/system procs/arfetch/arfetch.c">
@@ -406,6 +407,9 @@
 			<Option compilerVar="CC" />
 		</Unit>
 		<Unit filename="userspace/system procs/rmdir/rmdir.c">
+			<Option compilerVar="CC" />
+		</Unit>
+		<Unit filename="userspace/system procs/sbconfig/sbconfig.c">
 			<Option compilerVar="CC" />
 		</Unit>
 		<Unit filename="userspace/system procs/sekhmet/include/sekhmet.h" />

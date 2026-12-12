@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -55,7 +55,7 @@ void _start(void)
     uint32_t h     = bi[6];
     uint32_t bpp_  = bi[7];
 
-    // Заливаем первые 100 строк красным — сигнал «ядро стартовало»
+    // Заливаем первые 100 строк красным — сигнал "ядро стартовало"
     if (fb >= 0x1000000 && w > 0 && h > 0 && bpp_ >= 24) {
         uint8_t *p = (uint8_t *)fb;
         uint32_t bytes_pp = bpp_ / 8;
@@ -68,9 +68,6 @@ void _start(void)
         }
     }
 
-    // Дальше вставляйте маркеры: после каждой потенциально висящей функции
-    // меняйте цвет узкой полосы на экране — например, бирюза в строке 100,
-    // зелёный в строке 101, жёлтый в строке 102...
     for (;;);
     */
 
@@ -100,12 +97,12 @@ void _start(void)
 
     bootinfo_init(info);
 
-    //Real-mode трамплин VBE: копия машинного блоба на физический 0x4000.
+    //Real-mode трамплин VBE - копия машинного блоба на физический 0x4000.
     //Пейджинг ещё выключен, поэтому запись идёт напрямую в физическую память, позже identity-map
     //накроет эту область, и трамплин станет доступен драйверам через
     //gr_driver_t.vbe_rm_exec_ptr (смена режима на ходу)
     vbe_rm_init();
-    com_puts("[VBE_RM] trampoline installed at 0x4000\n");
+    //com_puts("[VBE_RM] trampoline installed at 0x4000\n");
 
 
     if(boot_info)
@@ -464,7 +461,7 @@ void switch_to_usermode(uint32_t entry)
 void kernel_halt_all(void)
 {
     kernel_schedule_lock = 1;
-    kprintf("\n=== ARHeos Operating System ===\n");
+    kprintf("\n=== SEFET Operating System ===\n");
     kprintf("Initiating structural system shutdown sequences...\n");
     kprintf("All VFS partitions unmounted safely.\n");
 
@@ -477,7 +474,7 @@ void kernel_halt_all(void)
     //На старых ATX платах Award/AMI BIOS управление питанием по умолчанию
     //заблокировано в режиме совместимости APM. Чтобы южный мост начал слушать
     //ACPI-порты, шлём команду 0xAC (Включить ACPI) в порт управления SMI_CMD (0xB2).
-    com_puts("[KERNEL SHUTDOWN] Enabling ACPI controller via SMI...\n");
+    //com_puts("[KERNEL SHUTDOWN] Enabling ACPI controller via SMI...\n");
     outb(0xB2, 0xAC);
     io_wait(); //Небольшая задержка, чтобы логика чипсета перестроилась
     //Опрашиваем южный мост PIIX4 (Шина 0, Устройство 7, Функция 3, Регистр 0x40)

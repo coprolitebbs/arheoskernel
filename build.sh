@@ -48,8 +48,8 @@ if command -v i686-elf-gcc &> /dev/null; then
     KERNEL_CCFLAGS="-m32 -march=i386 -ffreestanding -nostdlib"
     DRVFLAGS="-m32 -march=i386 -ffreestanding -fno-common -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables"
     #USER_CCFLAGS="-m32 -march=i386 -ffreestanding -nostdlib -fno-stack-protector -fno-pie -mstringop-strategy=loop -fno-builtin"
-    USER_CCFLAGS="-m32 -march=i386 -ffreestanding -nostdlib -Os -fno-stack-protector -fno-toplevel-reorder -fno-pie -fno-common -mstringop-strategy=loop -fno-builtin -DCOMPILE_BIN -DARHEOS_OS"
-    USER_CCFLAGS_ELF="-m32 -march=i386 -ffreestanding -fPIE -fno-stack-protector -fno-builtin -Os -DARHEOS_OS"
+    USER_CCFLAGS="-m32 -march=i386 -ffreestanding -nostdlib -Os -fno-stack-protector -fno-toplevel-reorder -fno-pie -fno-common -mstringop-strategy=loop -fno-builtin -DCOMPILE_BIN -DSEFET_OS"
+    USER_CCFLAGS_ELF="-m32 -march=i386 -ffreestanding -fPIE -fno-stack-protector -fno-builtin -Os -DSEFET_OS"
     USER_LDFLAGS_ELF="-m elf_i386 -pie -e _start"
 
 else
@@ -276,20 +276,11 @@ $CC $USER_CCFLAGS_ELF -c userspace/examples/arr_test/arr_test.c -o bin/u_arr_tes
 $CC $USER_CCFLAGS_ELF -c userspace/examples/scanf_check/scanf_check.c -o bin/u_scanf_check.o
 #gpu test
 $CC $USER_CCFLAGS_ELF -c userspace/examples/gputest/gputest.c -o bin/u_gputest.o
-#mouse test — u_mouse_elf.o не передаем в -c (там он молча игнорируется),
-#он линкуется в mtest.elf ниже
+#mouse test - mtest
 $CC $USER_CCFLAGS_ELF -c userspace/examples/mouse_test/mtest.c -o bin/u_mtest.o
-#beep — проверка звука: карточка AC97 (приватный AC97_OP_GET_INFO) + воспроизведение
-#через общую библиотеку uaudio (линкуется u_uaudio_elf.o, как у sine)
-#ВНИМАНИЕ: имя объекта должно СОВПАДАТЬ со строкой линковки beep.elf ниже
-#(bin/u_beep_elf.o). Раньше тут было u_beep.o, а линковался u_beep_elf.o —
-#старый объект из прошлых сборок (bin/ не чистился), и в beep.elf попадал
-#УСТАРЕВШИЙ beep.c.
+#beep
 $CC $USER_CCFLAGS_ELF -c userspace/examples/beep/beep.c -o bin/u_beep_elf.o
-#sine — демонстрация общей аудио-библиотеки (uaudio): без привязки к железу
-#Аналогично: объект = bin/u_sine_elf.o, ровно то, что линкуется в sine.elf.
-#Несовпадение имени (u_sine.o vs u_sine_elf.o) дало тот же эффект: в
-#sine.elf годами попадал старый sine.c из fossil-объекта прошлых сборок.
+#sine
 $CC $USER_CCFLAGS_ELF -c userspace/examples/sine/sine.c -o bin/u_sine_elf.o
 
 
@@ -333,8 +324,8 @@ $CC $USER_CCFLAGS_ELF -c "userspace/system procs/df/df.c" -o bin/u_df.o
 #arcom — исходники удалены из репозитория, блок выключен до возвращения файлов
 $CC $USER_CCFLAGS_ELF -c "userspace/system procs/arcom/fm_ui.c" -o bin/u_arcom_ui.o
 $CC $USER_CCFLAGS_ELF -c "userspace/system procs/arcom/fm_core.c" -o bin/u_arcom_core.o
-$CC $USER_CCFLAGS_ELF -c "userspace/system procs/arcom/arheos/fm_arheos.c" -o bin/u_arcom_ah.o
-$CC $USER_CCFLAGS_ELF -c "userspace/system procs/arcom/arheos/main_arheos.c" -o bin/u_arcom_am.o
+$CC $USER_CCFLAGS_ELF -c "userspace/system procs/arcom/sefet/fm_sefetos.c" -o bin/u_arcom_ah.o
+$CC $USER_CCFLAGS_ELF -c "userspace/system procs/arcom/sefet/main_sefetos.c" -o bin/u_arcom_am.o
 #sbconfig — настройка SB16 из Ring 3: карточка драйвера + /config/drivers/sb16.cfg
 $CC $USER_CCFLAGS_ELF -c "userspace/system procs/sbconfig/sbconfig.c" -o bin/u_sbconfig.o
 
@@ -384,9 +375,7 @@ $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_udrv_elf.o bin/u_uaudio_elf.o bin/u_
 $LD $USER_LDFLAGS_ELF bin/u_std_elf.o bin/u_udrv_elf.o bin/u_sbconfig.o -o bin/sbconfig.elf
 
 #clear
-#Чистим объектники после линковки: без этого bin/ накапливает объекты
-#прошлых сборок, и несовпадение имен «компиляция/линковка» незаметно
-#тянет устаревший код в .elf (то, что случилось с sine/beep).
+#Чистим объектники после линковки
 rm -f bin/*.o
 
 # ---- Подготовка содержимого для дискет ----
@@ -489,7 +478,7 @@ create_fat_image() {
 
 }
 
-#LOCBUILD create_fat_image output/fat12_720.img 720 bin/boot_720.bin
+create_fat_image output/fat12_720.img 720 bin/boot_720.bin
 create_fat_image output/fat12_1440.img 1440 bin/boot_1440.bin
 
 #rm -rf tmp_fat12

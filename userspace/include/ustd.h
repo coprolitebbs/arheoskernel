@@ -18,7 +18,7 @@
 #ifndef USTD_H
 #define USTD_H
 
-//#define ARHEOS_OS
+//#define SEFET_OS
 
 #include <stddef.h>
 #include <stdint.h>

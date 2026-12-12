@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License, version 3,
@@ -16,7 +16,7 @@
 //Прогоняет через примитивы графического слоя (SYS_GR_PRIM -> gr_ops_t)
 //все базовые операции, которые на Geode GX1 выполняет аппаратный GP:
 //  1. заливки (fill_rect -> GP BLT "источник = none"),
-//  2. линии: горизонтальные/вертикальные (GP BLT) и диагональные в обе
+//  2. линии горизонтальные/вертикальные (GP BLT) и диагональные в обе
 //     стороны (GP VECTOR, Bresenham в железе),
 //  3. блит картинки из RAM (blit -> программный путь слоя RAM->FB),
 //  4. копирование области внутри экрана (copy_area -> GP BLT FB->FB),
@@ -26,10 +26,9 @@
 //  gputest            тест в текущем разрешении
 //  gputest <N>        сменить режим по индексу (как в graphinfo), прогнать
 //                     тест и вернуться в исходный режим. Смена режима — это
-//                     путь 4F02/4F03/4F01 через RM-трамплин, что
-//                     отлаживается на Geode GX1-плате
+//                     путь 4F02/4F03/4F01 через RM-трамплин для vesa
 //
-//Каждый примитив проверяет код возврата: ненулевые коды печатаются — так
+//Каждый примитив проверяет код возврата, ненулевые коды печатаются — так
 //видно, какой примитив драйвер/слой отказались выполнять.
 
 #include "../../include/ustd.h"
@@ -145,8 +144,8 @@ static void test_lines(const u_gr_mode_info_t *m)
     for (int x = 20; x < w - 20 && x < 280; x += 20)
         check_rc("vline", p_line(x, 10, x, h - 10, 0x0000FF00));
 
-    //диагонали: из углов в противоположные и в центр — обе балки X- и
-    //Y-мажорных направлений и все четыре знака шага
+    //диагонали: из углов в противоположные и в центр — обе балки X и
+    //Y направлений и все четыре знака шага
     check_rc("diag 1", p_line(0, 0, w - 1, h - 1, 0x00FFFF00));
     check_rc("diag 2", p_line(w - 1, 0, 0, h - 1, 0x0000FFFF));
     check_rc("diag 3", p_line(0, h - 1, w - 1, 0, 0x00FF00FF));
@@ -155,8 +154,9 @@ static void test_lines(const u_gr_mode_info_t *m)
     pause_ticks(25);
 }
 
-//тест 4: блит картинки из RAM. Буфер собирается в формате текущего режима
-//(pack_color по bitfields режима), строки без padding: w*(bpp/8) байт
+//тест 4: блит картинки из RAM.
+//Буфер собирается в формате текущего режима (pack_color по bitfields режима),
+//строки без padding: w*(bpp/8) байт
 static void test_blit(const u_gr_mode_info_t *m)
 {
     int w = (int)m->xres, h = (int)m->yres;
@@ -208,10 +208,9 @@ static void test_blit(const u_gr_mode_info_t *m)
     free(img);
 }
 
-//тест 5: copy_area — движущийся прямоугольник (FB->FB, на Geode это
-//аппаратный BLT). Специально гоняем перекрытие: dx>sx и dy>sy, когда
-//копирование вниз/вправо затирает еще не прочитанный источник — на GX1
-//для этого включается реверс Y в GP_BLT_MODE
+//тест 5: copy_area — движущийся прямоугольник (FB->FB, на Geode это аппаратный BLT).
+//Специально гоняем перекрытие: dx>sx и dy>sy, когда копирование вниз/вправо затирает
+//еще не прочитанный источник — на GX1 для этого включается реверс Y в GP_BLT_MODE
 static void test_copy_area(const u_gr_mode_info_t *m)
 {
     int w = (int)m->xres, h = (int)m->yres;
