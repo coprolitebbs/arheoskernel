@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -413,7 +413,7 @@ static const uint8_t ui_png_clcidx[19] =
 };
 
 //Статические буферы декомпрессора
-//Реентерабельность не нужна: в ArheOS процесс однопоточный, а у каждого процесса своя память
+//Реентерабельность не нужна: в SEFETOS процесс однопоточный, а у каждого процесса своя память
 static ui_png_huff_t ui_png_lit, ui_png_dist, ui_png_clh;
 static uint8_t       ui_png_lens[288 + 32];
 

@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -16,7 +16,7 @@
  */
 
 
-//mouse.c — мышей ARHeOS
+//mouse.c — мышей SEFETOS
 //
 //Архитектура (модель примерно как у Windows):
 //   - Драйвер держит реестр провайдеров (сейчас PS/2, в будущем USB-HID).

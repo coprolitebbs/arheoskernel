@@ -31,7 +31,7 @@ int main(int argc, char *argv[])
     (void)argc;
     (void)argv;
 
-    printf("\x1B[31m--- ArheOS ELF Integrity & Memory Validation Test ---\n");
+    printf("\x1B[31m--- SEFETOS ELF Integrity & Memory Validation Test ---\n");
 
     // =========================================================================
     // ТЕСТ 1: Валидация статической памяти (.bss / .data)

@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -18,7 +18,7 @@
 #include "../../include/ustd.h"
 #include "../../../include-kernel/lib.h"
 
-//Алгоритм разбора Unix Timestamp в человеческую дату для консоли ARHeos
+//Алгоритм разбора Unix Timestamp в человеческую дату для консоли SEFETOS
 static void print_datetime(uint32_t timestamp)
 {
     if (timestamp == 0)

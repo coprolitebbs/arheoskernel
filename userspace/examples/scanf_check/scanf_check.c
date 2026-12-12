@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,7 +21,7 @@ int main(int argc, char *argv[])
 {
     clear_screen();
 
-    printf("=== ARheOS Userspace scanf Test ===\n");
+    printf("=== SEFETOS Userspace scanf Test ===\n");
     printf("Введите ваш возраст (число) и кодовое имя (строку):\n");
 
     int age = 0;

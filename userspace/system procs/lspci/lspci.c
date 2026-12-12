@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -15,7 +15,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-//pciscan - аналог lspci из Linux для ARheOS
+//pciscan - аналог lspci из Linux для SEFETOS
 //Формат вывода повторяет привычный вид:
 //  00:01.1 0101: 8086:7010 IDE interface [82371SB PIIX3 IDE] (rev 01)
 //Флаги:

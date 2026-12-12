@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -327,7 +327,7 @@ static void draw_panel(panel_t *p, int is_active)
         } else {
             // Пустая строка должна явно закрасить blue-фон, иначе
             // ui_pad напишет пробелы без bg, и старая надпись из
-            // предыдущей директории останется в фреймбуфере ARHeOS
+            // предыдущей директории останется в фреймбуфере SEFETOS
             ui_color(FM_FG, FM_BG, 0);
             ui_pad(content_w);
         }

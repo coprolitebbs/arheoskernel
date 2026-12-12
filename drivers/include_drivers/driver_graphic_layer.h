@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -120,7 +120,7 @@ typedef struct gr_mode_info
     uint32_t bpp;                         //бит на пиксель: 8/16/24/32
     gr_bitfield_t red, green, blue, transp;
     uint32_t pixclock_khz;                //пиксельные часы, кГц (0 = неизвестны)
-    uint32_t lfb;                         //адрес LFB (в ARHeOS virt == phys)
+    uint32_t lfb;                         //адрес LFB (в SEFETOS virt == phys)
     uint32_t pitch;                       //длина строки в байтах
     uint32_t flags;                       //GR_MODE_*
 } gr_mode_info_t;

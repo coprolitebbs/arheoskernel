@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -15,7 +15,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-//mouse_check.c — тест драйвера мыши ARHeOS.
+//mouse_check.c — тест драйвера мыши SEFETOS.
 //Рисует курсор '+' по данным SYS_MOUSE_GET, показывает координаты и кнопки.
 //Выход — любая клавиша
 
@@ -52,7 +52,7 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    printf("ARHeOS mouse check: move mouse, click buttons. Any key = exit");
+    printf("SEFETOS mouse check: move mouse, click buttons. Any key = exit");
     printf("cursor init: x=%d y=%d buttons=%02x", x, y, b);
 
     for (;;)

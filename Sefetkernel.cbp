@@ -422,7 +422,7 @@
 		<Unit filename="userspace/system procs/thoth/Makefile" />
 		<Unit filename="userspace/system procs/thoth/include/thoth.h" />
 		<Unit filename="userspace/system procs/thoth/include/thoth_platform.h" />
-		<Unit filename="userspace/system procs/thoth/platform_arheos.c">
+		<Unit filename="userspace/system procs/thoth/platform_sefetos.c">
 			<Option compilerVar="CC" />
 		</Unit>
 		<Unit filename="userspace/system procs/thoth/platform_posix.c">

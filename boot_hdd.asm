@@ -1,4 +1,4 @@
-; Copyright (C) 2026 ARHeOS by Dmitry H
+; Copyright (C) 2026 SEFETOS by Dmitry H
 ; Licensed under GNU GPL v3
 
 BITS 16

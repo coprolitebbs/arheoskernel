@@ -1,6 +1,6 @@
 # USB-стек (UHCI / EHCI / Mass Storage)
 
-Драйвер USB для ARHeOS: находит хост-контроллеры через PCI, инициализирует
+Драйвер USB для SEFETOS: находит хост-контроллеры через PCI, инициализирует
 их (UHCI  EHCI), перечисляет устройства (включая вложенные хабы),
 подключает флешки как Mass Storage и регистрирует их в блок-слое — после
 чего флешка для системы неотличима от обычного диска. Поддержка
@@ -191,4 +191,4 @@ ld -m elf_i386 --no-warn-rwx-segments --emit-relocs -T drivers/userspace_driver.
 
 Загружается как модуль 2 (`boot_info->modules[2]`).
 
-# arheoskernel
+# sefetkernel

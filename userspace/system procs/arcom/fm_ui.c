@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -51,7 +51,7 @@ static void out_uint(unsigned v)
 
 // -------- Публичный примитив --------
 
-// Не отправляем \x1B[?25l: ARHeOS kconsole не понимает "?" внутри CSI
+// Не отправляем \x1B[?25l: SEFETOS kconsole не понимает "?" внутри CSI
 // и вывел бы "25l" на экран. Курсор оставляем видимым, но прибиваем
 // его к безопасной позиции в draw-цикле.
 void ui_init(void)
@@ -115,7 +115,7 @@ void ui_putn(const char *s, int max)
 }
 
 // Как ui_putn, но добивает остаток строки через \x1B[K, чтобы визуально
-// залить всю ширину цветом фона. Безопасно в самой нижней строке — ARHeOS
+// залить всю ширину цветом фона. Безопасно в самой нижней строке — SEFETOS
 // не сдвигает курсор при K, а вызовы fill_rect/clear_tile проходят по всей
 // строке без wrap'а и без scroll_up.
 void ui_putn_eol(const char *s, int max)

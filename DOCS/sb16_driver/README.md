@@ -87,7 +87,7 @@ use_drivers.c печатает расшифровку и НЕ останавли
       -audiodev wav,id=snd0,path=/tmp/ac97.wav \
       -audiodev wav,id=snd1,path=/tmp/sb16.wav \
       -device AC97,audiodev=snd0 -device sb16,audiodev=snd1 \
-      -drive file=arheos.img,format=raw,if=floppy
+      -drive file=sefetos.img,format=raw,if=floppy
 
 Каждому аудиоустройству — СВОЙ audiodev: у wav-бэкенда mixing engine
 держит 1 голос на направление, и ac97.po занимает его при старте.

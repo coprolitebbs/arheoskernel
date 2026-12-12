@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -39,7 +39,7 @@ typedef struct {
 
 #define FM_ATTR_DIRECTORY 0x01
 
-// Численно совпадает с FS_OPEN_* из fileattrs.h (ARHeOS)
+// Численно совпадает с FS_OPEN_* из fileattrs.h (SEFETOS)
 #define FM_OPEN_READ     0x01
 #define FM_OPEN_WRITE    0x02
 #define FM_OPEN_CREATE   0x04

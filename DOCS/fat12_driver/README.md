@@ -173,4 +173,4 @@ ld -m elf_i386 --no-warn-rwx-segments --emit-relocs -T drivers/userspace_driver.
 
 Загружается как модуль 3 (`boot_info->modules[3]`).
 
-# arheoskernel
+# sefetkernel

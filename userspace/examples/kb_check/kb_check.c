@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,7 +25,7 @@ int main(int argc, char *argv[])
 
     //Выводим стартовое приветствие прямо в верхнее окно логов терминала через STDOUT
     printf("==================================================\n");
-    printf(" ARheOS TTY Cooked Core - Stream Console Mode  \n");
+    printf(" SEFETOS TTY Cooked Core - Stream Console Mode  \n");
     printf("==================================================\n");
     //Русский шрифт в CP866
     printf("\x8D\xA0\xA1\xA5\xE0\xA8\xE2\xA5 \xE2\xA5\xAA\xE1\xE2 \xA8 \xAD\xA0\xA6\xAC\xA8\xE2\xA5 \x85\xAD\xE2\xA5\xE0 \xA4\xAB\xEF \xAF\xE0\xAE\xA2\xA5\xE0\xAA\xA8 \xAB\xAE\xA3\xA0:\n\n");

@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,7 +25,7 @@
 #include "../include/fm_types.h"
 #include "../include/fm_platform.h"
 
-// ARHeOS userspace API
+// SEFETOS userspace API
 #include "../../../../userspace/include/ustd.h"
 #include "../../../../userspace/include/umemory.h"
 #include "../../../../userspace/include/syscall.h"
@@ -193,7 +193,7 @@ int fm_rename(const char *oldp, const char *newp)
 
 int fm_open(const char *path, uint32_t flags)
 {
-    return open(path, flags);   // флаги ARHeOS и FM совпадают численно
+    return open(path, flags);   // флаги SEFETOS и FM совпадают численно
 }
 
 int fm_read(int fd, void *buf, uint32_t size)               { return u_read(fd, buf, size); }

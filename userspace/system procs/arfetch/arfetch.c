@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -99,7 +99,7 @@ static void build_pct_string(uint32_t pct, char *out) {
 // Эмблемы рисуются построчно, каждая строка своим цветом VGA-палитры
 // консоли. Позиционирование — \x1B[r;cH.
 // Три варианта:
-//   arfetch        — кошка Бастет (по умолчанию, маскот ArheOS)
+//   arfetch        — кошка Бастет (по умолчанию, маскот SEFETOS)
 //   arfetch eye    — Око Гора (ваджет)
 //   arfetch ankh   — анкх
 //
@@ -165,7 +165,7 @@ static const unsigned char ANKH_COLORS[] = {
     33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33,
 };
 
-// ---- Бастет (маскот ArheOS): блоки █▀▄, белый, 18 рядов x 28 колонок ----
+// ---- Бастет (маскот SEFETOS): блоки █▀▄, белый, 18 рядов x 28 колонок ----
 // Каждый текстовый ряд = 2 пиксельных ряда (полублоки удваивают разрешение):
 // ▀ — белый верх/чёрный низ, ▄ — чёрный верх/белый низ, █ — оба белые.
 static const char *const CAT_LINES[] = {
@@ -337,10 +337,10 @@ int main(int argc, char *argv[]) {
     // ---- Компактный режим ----
     if (cols < 78 || rows < 20) {
         printf("\x1B[37m");
-        printf("  ARHeOS - System Information\n");
+        printf("  SEFETOS - System Information\n");
         printf("  ==========================\n");
         printf("\x1B[0m");
-        printf("\x1B[37mOS:         \x1B[36mARHeOS\x1B[0m\n");
+        printf("\x1B[37mOS:         \x1B[36mSEFETOS\x1B[0m\n");
         printf("\x1B[37mKernel:     \x1B[36m0.1.0\x1B[0m\n");
         printf("\x1B[37mUptime:     \x1B[36m%s h %s m %s s\x1B[0m\n",
                buf_h, buf_m, buf_s);
@@ -360,11 +360,11 @@ int main(int argc, char *argv[]) {
 
     // ---- Широкий режим ----
     printf("\x1B[37m");
-    printf("\x1B[2;%dHpharaoh@arheos", INFO_COL);
+    printf("\x1B[2;%dHpharaoh@sefetos", INFO_COL);
     printf("\x1B[3;%dH==================", INFO_COL);
     printf("\x1B[0m");
 
-    printf("\x1B[4;%dH\x1B[37mOS:\x1B[36m          ARHeOS\x1B[0m", INFO_COL);
+    printf("\x1B[4;%dH\x1B[37mOS:\x1B[36m          SEFETOS\x1B[0m", INFO_COL);
     printf("\x1B[5;%dH\x1B[37mKernel:\x1B[36m      0.1.0\x1B[0m", INFO_COL);
     printf("\x1B[6;%dH\x1B[37mUptime:\x1B[36m      %s h %s m %s s\x1B[0m", INFO_COL,
            buf_h, buf_m, buf_s);

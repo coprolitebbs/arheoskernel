@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -76,17 +76,17 @@ void tp_geometry(uint32_t *cols, uint32_t *rows, uint32_t *cw, uint32_t *ch);
 bool          tp_kbhit(void);
 thoth_event_t tp_read_event(void);
 
-//Периодический опрос: на ARHeOS проверяет смену раскладки, на POSIX — не обрабатывается
+//Периодический опрос: на SEFETOS проверяет смену раскладки, на POSIX — не обрабатывается
 void tp_poll_locale(void);
 
 uint32_t tp_ticks(void);   //100 Гц тики на обеих платформах
 void     tp_yield(void);
 void     tp_exit(void);
 
-// true — если терминал изменил размер; флаг сбрасывается при чтении. На ARHeOS всегда false
+// true — если терминал изменил размер; флаг сбрасывается при чтении. На SEFETOS всегда false
 bool tp_resized(void);
 
-//Буфер обмена (Сессионный, для каждого TTY в ARHeOS; Или для локального процесса в POSIX)
+//Буфер обмена (Сессионный, для каждого TTY в SEFETOS; Или для локального процесса в POSIX)
 int      tp_clipboard_set(const void *buf, uint32_t size);
 uint32_t tp_clipboard_size(void);
 int      tp_clipboard_get(void *buf, uint32_t max);

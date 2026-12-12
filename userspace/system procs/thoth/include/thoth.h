@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,11 +19,11 @@
 #define THOTH_H
 
 /*
- * Для сборки под ARHeOS — РАСКОММЕНТИРУЙТЕ строку ниже
+ * Для сборки под SEFETOS — РАСКОММЕНТИРУЙТЕ строку ниже
  * Для сборки под Linux/macOS — ОСТАВЬТЕ закомментированной
  *
  * Платформенный слой выбирается сборкой:
- *   ARHeOS: build.sh компилирует platform_arheos.c
+ *   SEFETOS: build.sh компилирует platform_sefetos.c
  *   POSIX (Linux/MacOS): Makefile компилирует platform_posix.c
  */
 

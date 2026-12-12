@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -40,7 +40,7 @@ int main(int argc, char *argv[])
     uint32_t heap_used_kb  = mem.heap_used_bytes / 1024;
     uint32_t heap_free_kb  = (mem.heap_total_bytes - mem.heap_used_bytes) / 1024;
 
-    printf("\n=== Заполнение памяти ARHeos ===\n");
+    printf("\n=== Заполнение памяти SEFETOS ===\n");
     printf("Регион памяти     Всего    Использовано     Свободно\n");
     printf("--------------------------------------------------\n");
 

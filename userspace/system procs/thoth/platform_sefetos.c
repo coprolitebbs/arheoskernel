@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,7 +19,7 @@
 #include "include/thoth_platform.h"
 
 
-// === Данный файл предназначен только для сборки под ARHEOS ===
+// === Данный файл предназначен только для сборки под SEFETOS ===
 #ifdef SEFET_OS
 
 #include "../../include/ustd.h"

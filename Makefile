@@ -1,5 +1,5 @@
 # ============================================================================
-# Makefile для ArheOS — конвертация из build.sh
+# Makefile для SEFETOS — конвертация из build.sh
 #
 # Цели:
 #   make            — сборка всего + образы (по умолчанию)
@@ -435,7 +435,7 @@ $(BIN)/u_setbg.o: $(SPROCS)/setbg/setbg.c | $(BIN)
 $(BIN)/u_thoth.o: $(SPROCS)/thoth/thoth.c | $(BIN)
 	$(CC) $(USER_CCFLAGS_ELF) -c "$<" -o "$@"
 
-$(BIN)/u_thoth_platform.o: $(SPROCS)/thoth/platform_arheos.c | $(BIN)
+$(BIN)/u_thoth_platform.o: $(SPROCS)/thoth/platform_sefetos.c | $(BIN)
 	$(CC) $(USER_CCFLAGS_ELF) -c "$<" -o "$@"
 
 $(BIN)/u_lsusb.o: $(SPROCS)/lsusb/lsusb.c | $(BIN)
@@ -456,10 +456,10 @@ $(BIN)/u_arcom_ui.o: $(SPROCS)/arcom/fm_ui.c | $(BIN)
 $(BIN)/u_arcom_core.o: $(SPROCS)/arcom/fm_core.c | $(BIN)
 	$(CC) $(USER_CCFLAGS_ELF) -c "$<" -o "$@"
 
-$(BIN)/u_arcom_ah.o: $(SPROCS)/arcom/arheos/fm_arheos.c | $(BIN)
+$(BIN)/u_arcom_ah.o: $(SPROCS)/arcom/sefet/fm_sefetos.c | $(BIN)
 	$(CC) $(USER_CCFLAGS_ELF) -c "$<" -o "$@"
 
-$(BIN)/u_arcom_am.o: $(SPROCS)/arcom/arheos/main_arheos.c | $(BIN)
+$(BIN)/u_arcom_am.o: $(SPROCS)/arcom/sefet/main_sefetos.c | $(BIN)
 	$(CC) $(USER_CCFLAGS_ELF) -c "$<" -o "$@"
 
 # ============================================================================

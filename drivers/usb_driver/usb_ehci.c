@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -16,7 +16,7 @@
  */
 
 /*
- * EHCI-драйвер для ArheOS
+ * EHCI-драйвер для SEFETOS
  *
  *  1. Раскладка QH/qTD приведена к EHCI spec (Linux: struct ehci_qh_hw /
  *     struct ehci_qtd в ehci.h)

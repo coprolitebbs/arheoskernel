@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 ARHeOS by Dmitry H
+ * Copyright (C) 2026 SEFETOS by Dmitry H
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -32,7 +32,7 @@ static void print_hex4(uint32_t v)
     printf("%s", b);
 }
 
-//printf в ARHeOS не поддерживает ширину/zero-pad (%03d печатает "3d"),
+//printf в SEFETOS не поддерживает ширину/zero-pad (%03d печатает "3d"),
 //поэтому все числовые поля печатаем вручную
 static void print_hex2(uint32_t v)
 {
